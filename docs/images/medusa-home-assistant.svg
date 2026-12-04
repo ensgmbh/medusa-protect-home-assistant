@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="420" viewBox="0 0 1200 420" role="img" aria-labelledby="title desc">
+  <title id="title">Medusa Protect for Home Assistant</title>
+  <desc id="desc">Medusa water monitoring and deliberate controls, illustrated with three feature cards: monitor, understand, control. This is a product illustration, not a screenshot or real measurement.</desc>
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#073b52"/>
+      <stop offset="1" stop-color="#07576c"/>
+    </linearGradient>
+    <linearGradient id="water" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#6fe0e0"/>
+      <stop offset="1" stop-color="#19a9bf"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="420" rx="24" fill="url(#background)"/>
+  <circle cx="1100" cy="-45" r="285" fill="#1ba6b7" opacity=".1"/>
+  <circle cx="1160" cy="375" r="250" fill="#67e0dd" opacity=".06"/>
+  <path d="M0 355C190 275 340 430 552 340S950 315 1200 245" fill="none" stroke="#5bd5d4" stroke-width="1" opacity=".2"/>
+  <path d="M0 380C190 300 340 455 552 365S950 340 1200 270" fill="none" stroke="#5bd5d4" stroke-width="1" opacity=".12"/>
+  <g font-family="Arial, Helvetica, sans-serif">
+    <text x="56" y="66" fill="#9debe7" font-size="16" font-weight="700" letter-spacing="3">MEDUSA PROTECT</text>
+    <text x="54" y="145" fill="#fff" font-size="48" font-weight="700" letter-spacing="-1.6">Water intelligence.</text>
+    <text x="56" y="192" fill="#fff" font-size="30" font-weight="400" letter-spacing="-.5">At home in Home Assistant.</text>
+    <text x="57" y="247" fill="#c7e4eb" font-size="18">Understand your water.</text>
+    <text x="57" y="277" fill="#c7e4eb" font-size="18">Choose every action.</text>
+    <rect x="56" y="326" width="198" height="37" rx="18.5" fill="#0c6173" stroke="#408391"/>
+    <circle cx="77" cy="344.5" r="4" fill="#81e4da"/>
+    <text x="91" y="350" fill="#e2f5f6" font-size="14">Medusa cloud integration</text>
+
+    <rect x="642" y="47" width="500" height="97" rx="16" fill="#f7fcfd"/>
+    <rect x="664" y="69" width="53" height="53" rx="14" fill="#e1f3f5"/>
+    <path d="M691 79C686 87 679 94 679 101a12 12 0 0 0 24 0c0-7-7-14-12-22Z" fill="none" stroke="#087e96" stroke-width="2.5" stroke-linejoin="round"/>
+    <path d="m686 101 4 4 7-8" fill="none" stroke="#087e96" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="737" y="87" fill="#073b52" font-size="20" font-weight="700">Monitor</text>
+    <text x="737" y="115" fill="#446774" font-size="16">Leak state. Valve position. Connection.</text>
+
+    <rect x="642" y="162" width="500" height="97" rx="16" fill="#f7fcfd"/>
+    <rect x="664" y="184" width="53" height="53" rx="14" fill="#e1f3f5"/>
+    <path d="M679 224v-12m12 12v-24m12 24v-17" stroke="#087e96" stroke-width="5" stroke-linecap="round"/>
+    <text x="737" y="202" fill="#073b52" font-size="20" font-weight="700">Understand</text>
+    <text x="737" y="230" fill="#446774" font-size="16">Pressure. Temperature. Daily water use.</text>
+
+    <rect x="642" y="277" width="500" height="97" rx="16" fill="#f7fcfd"/>
+    <rect x="664" y="299" width="53" height="53" rx="14" fill="#e1f3f5"/>
+    <path d="M677 318h28m-28 15h28" stroke="#087e96" stroke-width="2.5" stroke-linecap="round"/>
+    <circle cx="685" cy="318" r="4" fill="#e1f3f5" stroke="#087e96" stroke-width="2.5"/>
+    <circle cx="697" cy="333" r="4" fill="#e1f3f5" stroke="#087e96" stroke-width="2.5"/>
+    <text x="737" y="317" fill="#073b52" font-size="20" font-weight="700">Control</text>
+    <text x="737" y="345" fill="#446774" font-size="16">Separate open and close actions.</text>
+  </g>
+</svg>

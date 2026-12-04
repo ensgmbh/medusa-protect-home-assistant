@@ -42,6 +42,7 @@ from .const import (
     DEFAULT_REQUEST_TIMEOUT,
     NAME,
 )
+from .consumption_store import ConsumptionStoreError, MedusaConsumptionStore
 from .models import (
     HourlyConsumption,
     MedusaData,
@@ -99,6 +100,9 @@ class MedusaDataUpdateCoordinator(DataUpdateCoordinator[MedusaData]):
         self._consumption_cache: dict[str, float] = {}
         self._hourly_consumption_cache: dict[str, HourlyConsumption] = {}
         self._consumption_requests: dict[str, list[float]] = {}
+        self._consumption_limited_until: dict[str, float] = {}
+        self._consumption_store: MedusaConsumptionStore | None = None
+        self._consumption_store_failed = False
         self._total_volume_baselines: dict[
             tuple[str, str], tuple[float, datetime, str]
         ] = {}
@@ -134,6 +138,13 @@ class MedusaDataUpdateCoordinator(DataUpdateCoordinator[MedusaData]):
             and isinstance(environment, str)
             and environment in API_ENVIRONMENTS
         ):
+            try:
+                self._consumption_store = MedusaConsumptionStore(
+                    hass, entry_id, customer_id=customer_id, environment=environment
+                )
+            except Exception:
+                self._consumption_store_failed = True
+                _LOGGER.warning("Consumption quota storage is unavailable")
             try:
                 store = MedusaCommandStore(
                     hass, entry_id, customer_id=customer_id, environment=environment
@@ -832,7 +843,7 @@ class MedusaDataUpdateCoordinator(DataUpdateCoordinator[MedusaData]):
         get_hourly = getattr(self.client, "async_get_hourly_consumption", None)
 
         async def get_today(device_id: str) -> None:
-            if not self._reserve_consumption_request(device_id):
+            if not await self._async_reserve_consumption_request(device_id):
                 return
             try:
                 points = await self.client.async_get_consumption(
@@ -853,8 +864,10 @@ class MedusaDataUpdateCoordinator(DataUpdateCoordinator[MedusaData]):
                     self._consumption_cache.pop(device_id, None)
                 else:
                     self._consumption_cache[device_id] = current.total_liters
-            except (MedusaAuthenticationError, MedusaRateLimitError):
+            except MedusaAuthenticationError:
                 raise
+            except MedusaRateLimitError as err:
+                await self._async_remember_consumption_limit(device_id, err)
             except Exception as err:
                 self._consumption_cache.pop(device_id, None)
                 _LOGGER.debug(
@@ -866,7 +879,7 @@ class MedusaDataUpdateCoordinator(DataUpdateCoordinator[MedusaData]):
             if not callable(get_hourly):
                 self._hourly_consumption_cache.pop(device_id, None)
                 return
-            if not self._reserve_consumption_request(device_id):
+            if not await self._async_reserve_consumption_request(device_id):
                 return
             try:
                 points = await get_hourly(device_id, start=hour_start, end=hour_end)
@@ -883,8 +896,10 @@ class MedusaDataUpdateCoordinator(DataUpdateCoordinator[MedusaData]):
                         "Medusa consumption did not match the requested completed hour"
                     )
                 self._hourly_consumption_cache[device_id] = points[0]
-            except (MedusaAuthenticationError, MedusaRateLimitError):
+            except MedusaAuthenticationError:
                 raise
+            except MedusaRateLimitError as err:
+                await self._async_remember_consumption_limit(device_id, err)
             except Exception as err:
                 self._hourly_consumption_cache.pop(device_id, None)
                 _LOGGER.debug(
@@ -902,6 +917,51 @@ class MedusaDataUpdateCoordinator(DataUpdateCoordinator[MedusaData]):
             self._hourly_consumption_cache, active_ids
         )
         return dict(self._consumption_cache)
+
+    async def _async_reserve_consumption_request(self, device_id: str) -> bool:
+        """Scope quota failures to optional consumption, not device monitoring."""
+        if (
+            self._consumption_store_failed
+            or time.monotonic() < self._consumption_limited_until.get(device_id, 0)
+        ):
+            return False
+        if not self._reserve_consumption_request(device_id):
+            return False
+        if self._consumption_store is not None:
+            try:
+                return await self._consumption_store.async_reserve(
+                    device_id, datetime.now(timezone.utc).timestamp()
+                )
+            except ConsumptionStoreError:
+                self._consumption_store_failed = True
+                self._consumption_cache.clear()
+                self._hourly_consumption_cache.clear()
+                _LOGGER.warning("Consumption quota storage is unavailable")
+                return False
+        return True
+
+    async def _async_remember_consumption_limit(
+        self, device_id: str, error: MedusaRateLimitError
+    ) -> None:
+        delay = max(
+            1,
+            DEFAULT_RATE_LIMIT_BACKOFF
+            if error.retry_after is None
+            else error.retry_after,
+        )
+        self._consumption_limited_until[device_id] = max(
+            self._consumption_limited_until.get(device_id, 0), time.monotonic() + delay
+        )
+        self._consumption_cache.pop(device_id, None)
+        self._hourly_consumption_cache.pop(device_id, None)
+        if self._consumption_store is not None:
+            try:
+                await self._consumption_store.async_block(
+                    device_id, datetime.now(timezone.utc).timestamp() + delay
+                )
+            except ConsumptionStoreError:
+                self._consumption_store_failed = True
+                _LOGGER.warning("Consumption quota storage is unavailable")
 
     def _reserve_consumption_request(self, device_id: str) -> bool:
         """Account for every attempted consumption call in a rolling hour."""

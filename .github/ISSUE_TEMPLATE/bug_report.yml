@@ -16,7 +16,7 @@ body:
     attributes:
       label: Integration version
       description: Find this in HACS, the downloaded release, or `manifest.json`.
-      placeholder: 0.1.0-beta.1
+      placeholder: 1.0.0
     validations:
       required: true
 

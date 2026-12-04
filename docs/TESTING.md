@@ -1,12 +1,13 @@
 # Testing Medusa Protect for Home Assistant
 
-Local verification of private candidate **0.1.0-beta.11** does not replace
-production API and real-device acceptance. Simulated tests cannot prove device
-reachability or physical valve movement.
+The release process combines automated checks, actual Home Assistant runtime
+checks and separately authorized physical-device acceptance. Each result must
+identify the package or revision tested. A passing simulation does not prove
+physical valve movement.
 
-## Local checks
+## Repository checks
 
-Use the Python version declared by the workflow:
+Use the Python version declared in the workflow:
 
 ```sh
 python scripts/verify.py
@@ -15,122 +16,84 @@ python -m ruff check .
 python -m ruff format --check .
 ```
 
-The suite covers environment separation, configuration, reauthentication, token
-rotation, device discovery, parsing, unknown states, polling, diagnostics,
-command safety and release export boundaries. Record the actual revision and
-results; do not reuse an older candidate's result.
+The suite covers environment separation, setup and reauthentication, token
+rotation, discovery, units and timestamps, unknown states, polling and rate
+limits, diagnostics, command safety, persistence and release-export boundaries.
+Tests use synthetic data and mocked APIs; they do not send production commands.
 
-Test the exporter separately when its boundaries change:
+HACS and Hassfest run as separate GitHub Actions. A release must have passing
+checks without ignored validation rules. Review the actual run for the release
+commit instead of relying on an earlier green status.
+
+## Exact release package
+
+When packaging or its boundaries change, also run:
 
 ```sh
 python -m unittest discover -s tests -p test_release_export.py -v
 python scripts/export_release.py ../medusa-ha-release-review
 ```
 
-Run the normal checks again in the exported `repository` directory. Inspect
-`EXPORT_MANIFEST.json` and verify its file and ZIP checksums. Only named public
-files are included; `docs/TESTING.md` is the only public document in `docs`.
+The destination must not exist. Inspect its `EXPORT_MANIFEST.json` and confirm
+all file and ZIP checksums. Only explicitly named files are exported. Review
+customer documents, images and source history for private material, then run
+the normal checks again inside the exported `repository` directory.
 
-## Real Home Assistant and API acceptance
+## Home Assistant runtime
 
-Test the exact package on the declared minimum **2026.5.0** and the current stable
-Home Assistant; record the actual versions. Verify:
+Verify the declared minimum Home Assistant version and the current stable
+version using the exact candidate. Keep offline smoke tests separate from
+real account and device acceptance. Include:
 
-1. Installation, restart, account/environment choice, complete device list and
-   intended serial-number match, including empty or mismatched assignments.
-2. Separate Development/Production entries, refresh, reauthentication, restart,
-   failed session storage and removal.
-3. The sixteen entity types in both environments (twelve sensors, two binary
-   sensors and separate close/open buttons).
-   Check actual units, consumption timezone/day boundaries, stale/missing values and
-   privacy-safe diagnostics. Last device update starts disabled; each action
-   is unavailable until its own device opt-in and current confirmed state.
-   The two additional consumption sensors need the agreed backend contract:
-   compare the actual lifetime meter and its observation time; verify full-hour
-   coverage, reported litres / 60, interval metadata, zero vs. missing data,
-   later corrections and hour/DST rollover. No peak or real-time flow is inferred.
-   Confirm that the combined daily/hourly route stays within four calls per
-   hour per device, including errors and midnight. These prepared optional
-   sensors are not evidence that a deployed API already supplies those fields.
-4. Offline devices, cloud failure, 401/403/429/5xx, cooldowns and recovery without
-   fabricated safe states or automatic commands.
-5. Upgrade, rollback, entity identities, local removal and the limits of
-   server-side revocation while offline. Existing valve registry entries remain
-   disabled for history; no active valve platform supplies generic controls.
+- Clean installation, setup, restart and version identification.
+- Device discovery and account/environment separation.
+- Options, independent device permissions, token refresh and reauthentication.
+- Entity availability, translations, identifiers and preserved history on upgrade.
+- Missing or stale measurements, consumption throttling and recovery after its
+  cooldown without disabling unrelated monitoring.
+- Supported removal behavior and preservation of unresolved command records.
 
-Use an authorized test account and safe installation. Development evidence does
-not prove Production behaviour. Retain account-isolation, ownership, revocation
-and rate-limit evidence privately.
+Check the real production API version and response contract separately. A
+public HTTP 200 response or a passing mocked API test is not evidence that a
+customer can authenticate, access their device or confirm a physical action.
 
-For recovery after reauthentication, verify GET-only lookup by the stored command
-ID or exact original key, with the same customer and API environment checked
-before/after the lookup and across token refresh. A changed customer/environment,
-404, unknown/timed-out outcome or invalid timestamp must keep actions blocked.
-Preserve the original journal session/action/key; do not select records from an
-unresolved list or by matching time/position. The nine-field schema stays strict.
+## Valve behavior
 
-## Separate action field tests
+### Automated failure-path coverage
 
-Shutoff starts disabled. UI, services, automations and lifecycle events must not
-bypass that default. Only an authorized operator may select the intended serial
-number under **Allow water shutoff for these devices** for a supervised window
-with safe site conditions. Verify that empty/legacy permissions, other devices,
-newly discovered devices, unreadable devices and revoked permission cannot
-initiate shutoff.
-Use only the **Shut off water** button or `button.press` directed at that button.
-Verify that the same guards reject direct calls without opt-in or current state.
+Test both directions and their independent permissions, including direct
+`button.press` calls. Include stale/offline data, absent opening scope, active
+leak state, concurrent requests, rejection, response loss, malformed responses,
+rate limiting, persistence failure and restart during an unresolved action.
 
-Inspect the real Home Assistant device page and entity dialog with both known
-and unknown valve state. Only the enum sensor displays position; there must be
-no generic open/close valve controls. Validate this in the real frontend: feature
-flags and dependency-stub tests alone do not establish the rendered controls.
+Both actions must stay blocked while either direction has an unresolved request.
+Persist the reservation before sending, never replay a command, and reconcile
+only the exact stored request under the same verified customer and environment.
+Never erase a journal, replace an unknown request or infer success from a queued
+or delivered response.
 
-Opening is a separate deliberate action. In this private candidate, confirm the intended device,
-safe site conditions and operator authorization before enabling its independent
-opening allowlist entry. Require the documented `customer:valve:open` scope on
-the selected environment's session, a fresh online state, a known valve position and an
-explicit no-leak state. Test missing scope, changed environment, stale,
-offline, unknown/leaking state and a different/revoked device selection with
-mock responses; these must block a direct opening call as well as the button.
-No integration path may acknowledge a leak automatically or substitute another
-device. Saving permission or restarting must send no command.
+### Supervised physical acceptance
 
-Check that local request progress appears immediately, without changing the
-physical valve sensor optimistically. Follow queued/delivered through confirmed
-or unconfirmed outcomes. Verify a late confirmation near the read deadline,
-HTTP 429/cooldown, integration unload and session/device mismatch. Read-only
-follow-up must end, must not block unrelated devices indefinitely and must
-never submit a replacement command. Keep historical command confirmation
-distinct from the latest device position, particularly after a later reopening
-outside this integration. Pressing the close button twice must never open.
-Verify separate opening and shutoff sensor identities, their action/progress/
-journal attributes and safe diagnostic categories. A prior close confirmation
-must never appear as a new opening confirmation or overwrite the current
-physical state. An unresolved command in either direction and a running request
-must block both buttons, including direct service calls. Upgrade an existing
-unknown close journal without deleting or reclassifying it to unlock opening.
+A real command requires authorization for the exact device, safe site conditions
+and a person who can verify the water supply and intervene. Do not use a real
+installation for a negative or destructive fault-injection test.
 
-Observe exactly one request and the physical device. A successful HTTP response
-alone is insufficient. Test lost responses, auth/server/rate-limit failures,
-concurrent calls, journal-write failure and restart during uncertainty. Unresolved
-commands must not be replayed; only authoritative current state confirms the
-requested physical position. Keep any command result and physical observation
-separate in the evidence.
+For each authorized direction, submit one explicit action, observe the progress
+and device confirmation, then obtain the independent physical observation.
+Record request outcome and physical result separately. Verify the final intended
+valve position. Stop if the installation or outcome becomes uncertain.
 
-The client supports opening in either environment only with the same safeguards.
-Test both with simulated responses, including scope and opt-in denial. Production
-field acceptance additionally requires the actual HA API deployment. Do not send a
-live opening command as a negative test. A positive opening field test requires
-an authorized supervised window and must use only the explicit
-**Open water** button or `button.press` targeting that button. Inspect the actual
-device after the one-shot request; HTTP acceptance is not physical confirmation.
-Stop if physical state or site conditions become uncertain. This document records
-the required acceptance work, not a completed installation or field test.
+Later changes need validation proportionate to their behavior. A documentation
+change does not require another physical action; command, identity, persistence
+or confirmation changes need explicit review of which acceptance evidence still
+applies.
 
-## Safe evidence
+## Evidence and reporting
 
-Public fixtures use synthetic identifiers and example-domain addresses.
-Never publish tokens, passwords, real customer/device IDs, serial numbers,
-locations, raw API responses or water-use history. Review diagnostics before
-sharing. Keep detailed field records private; publish only sanitized results.
-Suspected vulnerabilities follow [Security](../SECURITY.md).
+Retain detailed field-test records privately. Public summaries must not reveal
+customer names, email addresses, real identifiers, serial numbers, locations,
+tokens, passwords, raw responses or personal consumption history.
+
+Use the [security policy](../SECURITY.md) for suspected vulnerabilities.
+Record unresolved failures and compatibility limits explicitly; do not label a
+release as fully tested based only on package validation or a single happy path.

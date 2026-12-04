@@ -12,7 +12,7 @@ API_ENVIRONMENTS = {
     "production": API_BASE_URL,
     "development": "https://dev-go-api.medusa-protect.com/v1",
 }
-DEFAULT_ENVIRONMENT = "development"
+DEFAULT_ENVIRONMENT = "production"
 API_CLIENT_HEADER = "home-assistant"
 HA_AUTH_VERSION = 2
 DEFAULT_REQUEST_TIMEOUT = 12

@@ -90,6 +90,7 @@ SENSOR_DESCRIPTIONS: tuple[MedusaSensorEntityDescription, ...] = (
     MedusaSensorEntityDescription(
         key="total_water_consumption",
         translation_key="total_water_consumption",
+        entity_registry_enabled_default=False,
         device_class=SensorDeviceClass.WATER,
         native_unit_of_measurement=UnitOfVolume.LITERS,
         # A reset observation does not prove a reset to zero. Do not invent
@@ -100,6 +101,7 @@ SENSOR_DESCRIPTIONS: tuple[MedusaSensorEntityDescription, ...] = (
     MedusaSensorEntityDescription(
         key="last_hour_average_flow",
         translation_key="last_hour_average_flow",
+        entity_registry_enabled_default=False,
         device_class=SensorDeviceClass.VOLUME_FLOW_RATE,
         native_unit_of_measurement=UnitOfVolumeFlowRate.LITERS_PER_MINUTE,
         # Historical interval average: do not compile it as a current measurement.

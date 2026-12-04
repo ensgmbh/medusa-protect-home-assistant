@@ -1,0 +1,30 @@
+name: Home Assistant compatibility
+
+on:
+  pull_request:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  runtime:
+    name: Home Assistant ${{ matrix.core }} lifecycle
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        core: ["2026.5.0", "2026.12.0"]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - name: Install the pinned Home Assistant runtime
+        run: python -m pip install "homeassistant==${{ matrix.core }}"
+      - name: Exercise the real framework without external network access
+        run: python tests/ha_compatibility.py

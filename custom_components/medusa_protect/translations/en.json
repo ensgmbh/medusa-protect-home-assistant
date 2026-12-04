@@ -33,7 +33,7 @@
           "password": "Used only for sign-in to the Medusa cloud. The password is not stored by the integration.",
           "environment": "Development is for approved test accounts. Sign-in is sent only to the selected environment."
         },
-        "description": "Connect your Medusa customer account in the correct environment. Your password is not stored. Water shutoff starts disabled and can be enabled later in the options.",
+        "description": "Connect your Medusa customer account. Your password is not stored. Closing and opening start disabled. You can enable each action separately for individual devices in the options.",
         "title": "Connect Medusa Protect"
       }
     }
@@ -97,7 +97,7 @@
         }
       },
       "close_command_state": {
-        "name": "Last shutoff request",
+        "name": "Current shutoff request",
         "state": {
           "idle": "No request",
           "queued": "Queued",
@@ -112,7 +112,7 @@
         }
       },
       "open_command_state": {
-        "name": "Last opening request",
+        "name": "Current opening request",
         "state": {
           "idle": "No request",
           "queued": "Queued",

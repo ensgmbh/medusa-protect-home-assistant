@@ -319,9 +319,9 @@ class UserFlowSecurityTests(unittest.IsolatedAsyncioTestCase):
             )
 
         self.assertEqual(result["type"], "create_entry")
-        self.assertEqual(result["title"], "Familie Beispiel (Development)")
-        self.assertEqual(flow.unique_id, "development:customer-1")
-        self.assertEqual(result["data"][config_flow.CONF_ENVIRONMENT], "development")
+        self.assertEqual(result["title"], "Familie Beispiel")
+        self.assertEqual(flow.unique_id, "customer-1")
+        self.assertEqual(result["data"][config_flow.CONF_ENVIRONMENT], "production")
         self.assertEqual(result["data"][config_flow.CONF_AUTH_VERSION], 2)
         self.assertEqual(result["data"][config_flow.CONF_SESSION_ID], "new-session")
         self.assertEqual(result["data"][config_flow.CONF_CUSTOMER_ID], "customer-1")
@@ -335,7 +335,7 @@ class UserFlowSecurityTests(unittest.IsolatedAsyncioTestCase):
     async def test_duplicate_customer_account_is_aborted(self) -> None:
         existing = FakeEntry(
             "entry-1",
-            "development:customer-1",
+            "customer-1",
             {config_flow.CONF_EMAIL: "user@example.test"},
             {},
         )
@@ -385,7 +385,7 @@ class UserFlowSecurityTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["errors"], {"base": "unknown"})
         client.async_revoke_session.assert_awaited_once_with()
 
-    async def test_selector_uses_only_fixed_environments_and_defaults_to_dev(
+    async def test_selector_uses_only_fixed_environments_and_defaults_to_production(
         self,
     ) -> None:
         flow = config_flow.MedusaProtectConfigFlow()
@@ -396,7 +396,7 @@ class UserFlowSecurityTests(unittest.IsolatedAsyncioTestCase):
             for key, selector in result["data_schema"].schema.items()
         }
         self.assertEqual(
-            schema_defaults(result)[config_flow.CONF_ENVIRONMENT], "development"
+            schema_defaults(result)[config_flow.CONF_ENVIRONMENT], "production"
         )
         self.assertEqual(
             set(selectors[config_flow.CONF_ENVIRONMENT].config.options),
@@ -451,7 +451,11 @@ class UserFlowSecurityTests(unittest.IsolatedAsyncioTestCase):
         flow.hass = FakeHass(FakeEntry("production-entry", "customer-1", {}, {}))
         with patch.object(config_flow, "MedusaApiClient", return_value=api_client()):
             result = await flow.async_step_user(
-                {"email": "user@example.test", "password": "secret"}
+                {
+                    "email": "user@example.test",
+                    "password": "secret",
+                    "environment": "development",
+                }
             )
         self.assertEqual(result["type"], "create_entry")
         self.assertEqual(flow.unique_id, "development:customer-1")
@@ -605,6 +609,24 @@ class ReauthSecurityTests(unittest.IsolatedAsyncioTestCase):
             result = await flow.async_step_reauth_confirm({"password": "secret"})
         self.assertEqual(result["reason"], "invalid_environment")
         constructor.assert_not_called()
+
+    async def test_new_production_default_does_not_move_development_reauth(self):
+        entry = self.entry()
+        entry.unique_id = "development:customer-1"
+        entry.data[config_flow.CONF_ENVIRONMENT] = "development"
+        flow = config_flow.MedusaProtectConfigFlow()
+        flow.hass = FakeHass(entry)
+        flow.context = {"entry_id": entry.entry_id}
+        with patch.object(
+            config_flow, "MedusaApiClient", return_value=api_client()
+        ) as constructor:
+            result = await flow.async_step_reauth_confirm({"password": "secret"})
+        self.assertEqual(result["reason"], "reauth_successful")
+        self.assertEqual(
+            constructor.call_args.kwargs["base_url"],
+            config_flow.API_ENVIRONMENTS["development"],
+        )
+        self.assertEqual(entry.data[config_flow.CONF_ENVIRONMENT], "development")
 
     async def test_reauth_replaces_invalid_session_store_before_entry_update(
         self,

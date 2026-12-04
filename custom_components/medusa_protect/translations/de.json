@@ -33,7 +33,7 @@
           "password": "Wird nur zur Anmeldung an der Medusa-Cloud verwendet. Die Integration speichert das Passwort nicht.",
           "environment": "Entwicklung nur für freigegebene Testkonten. Ihre Anmeldung wird ausschließlich an die gewählte Umgebung gesendet."
         },
-        "description": "Verbinde dein Medusa-Kundenkonto in der passenden Umgebung. Das Passwort wird nicht gespeichert. Wasserabsperren ist zunächst ausgeschaltet und lässt sich anschließend in den Optionen aktivieren.",
+        "description": "Verbinde dein Medusa-Kundenkonto. Das Passwort wird nicht gespeichert. Absperren und Öffnen sind zunächst ausgeschaltet. Du kannst beide Funktionen anschließend je Gerät in den Optionen freigeben.",
         "title": "Medusa Protect verbinden"
       }
     }
@@ -97,7 +97,7 @@
         }
       },
       "close_command_state": {
-        "name": "Letzter Absperrauftrag",
+        "name": "Aktueller Absperrauftrag",
         "state": {
           "idle": "Kein Auftrag",
           "queued": "Wartet auf Übertragung",
@@ -112,7 +112,7 @@
         }
       },
       "open_command_state": {
-        "name": "Letzter Öffnungsauftrag",
+        "name": "Aktueller Öffnungsauftrag",
         "state": {
           "idle": "Kein Auftrag",
           "queued": "Wartet auf Übertragung",

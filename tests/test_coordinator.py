@@ -13,6 +13,8 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
 
+from test_consumption_store import MemoryStorage
+
 INTEGRATION_PATH = Path(__file__).parents[1] / "custom_components" / "medusa_protect"
 TEST_PACKAGE = "medusa_coordinator_under_test"
 
@@ -1725,6 +1727,72 @@ class HourlyConsumptionCoordinatorTests(unittest.IsolatedAsyncioTestCase):
             ),
         )
 
+    @staticmethod
+    def persistent_quota(backend):
+        store = coordinator_module.MedusaConsumptionStore(
+            types.SimpleNamespace(data={}),
+            "entry-1",
+            customer_id="customer-1",
+            environment="production",
+        )
+        store._read = backend.read
+        store._store = lambda: backend
+        return store
+
+    async def test_repeated_bootstrap_uses_persisted_shared_route_budget(self):
+        now = datetime(2026, 12, 4, 12, 5, tzinfo=timezone.utc)
+        backend = MemoryStorage()
+        for restart in range(3):
+            client = self.client(now)
+            coordinator = make_coordinator(client)
+            coordinator._consumption_store = self.persistent_quota(backend)
+
+            async def get_consumption(*_args, expected=restart * 2 + 1, **_kwargs):
+                # Reservation has already reached durable storage before HTTP.
+                self.assertEqual(
+                    len(backend.data["devices"]["device-1"]["attempts"]),
+                    expected,
+                )
+                return [models.DailyConsumption(now.date(), 42.0)]
+
+            client.async_get_consumption.side_effect = get_consumption
+            with consumption_clock(now):
+                result = await coordinator._async_update_data()
+            self.assertIn("device-1", result.devices)
+            if restart == 2:
+                client.async_get_consumption.assert_not_awaited()
+                client.async_get_hourly_consumption.assert_not_awaited()
+                self.assertEqual(result.today_consumption, {})
+                self.assertEqual(result.hourly_consumption, {})
+            else:
+                self.assertEqual(result.today_consumption, {"device-1": 42.0})
+                client.async_get_hourly_consumption.assert_awaited_once()
+
+    async def test_consumption_cooldown_survives_coordinator_restart(self):
+        now = datetime(2026, 12, 4, 12, 5, tzinfo=timezone.utc)
+        backend = MemoryStorage()
+        client = self.client(now)
+        client.async_get_consumption.side_effect = api.MedusaRateLimitError(
+            "limited", retry_after=4000
+        )
+        first = make_coordinator(client)
+        first._consumption_store = self.persistent_quota(backend)
+        with consumption_clock(now):
+            await first._async_update_data()
+        for elapsed in (1, 3999, 4000):
+            client = self.client(now + timedelta(seconds=elapsed))
+            coordinator = make_coordinator(client)
+            coordinator._consumption_store = self.persistent_quota(backend)
+            with consumption_clock(now + timedelta(seconds=elapsed)):
+                result = await coordinator._async_update_data()
+            self.assertIn("device-1", result.devices)
+            if elapsed < 4000:
+                client.async_get_consumption.assert_not_awaited()
+                client.async_get_hourly_consumption.assert_not_awaited()
+                self.assertEqual(result.today_consumption, {})
+            else:
+                client.async_get_consumption.assert_awaited_once()
+
     async def test_full_poll_publishes_exact_completed_utc_hour(self):
         now = datetime(2026, 11, 18, 12, 14, 23, tzinfo=timezone.utc)
         client = self.client(now)
@@ -1874,30 +1942,81 @@ class HourlyConsumptionCoordinatorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(client.async_get_hourly_consumption.await_count, 3)
         self.assertEqual(len(coordinator._consumption_requests["device-1"]), 4)
 
-    async def test_hourly_auth_failure_and_rate_limit_remain_global_failures(self):
+    async def test_hourly_auth_failure_still_requests_reauthentication(self):
         now = datetime(2026, 11, 18, 12, 5, tzinfo=timezone.utc)
-        for failure, expected in (
-            (api.MedusaAuthenticationError("expired"), ConfigEntryAuthFailed),
-            (api.MedusaRateLimitError("slow down", retry_after=60), UpdateFailed),
-        ):
-            with self.subTest(failure=type(failure).__name__):
+        client = self.client(now)
+        client.async_get_hourly_consumption.side_effect = api.MedusaAuthenticationError(
+            "expired"
+        )
+        coordinator = make_coordinator(client)
+        with consumption_clock(now):
+            with self.assertRaises(ConfigEntryAuthFailed):
+                await coordinator._async_update_data()
+
+    async def test_consumption_429_keeps_devices_and_reconciliation_usable(self):
+        now = datetime(2026, 12, 4, 12, 5, tzinfo=timezone.utc)
+        for route in ("async_get_consumption", "async_get_hourly_consumption"):
+            with self.subTest(route=route):
                 client = self.client(now)
-                client.async_get_hourly_consumption.side_effect = failure
+                getattr(client, route).side_effect = api.MedusaRateLimitError(
+                    "slow down", retry_after=4000
+                )
                 coordinator = make_coordinator(client)
+                coordinator._async_reconcile_pending_commands = AsyncMock()
                 with consumption_clock(now) as clock:
-                    with self.assertRaises(expected):
-                        await coordinator._async_update_data()
-                    self.assertEqual(coordinator._consumption_attempted_at, 1000)
+                    result = await coordinator._async_update_data()
+                    self.assertIn("device-1", result.devices)
+                    self.assertEqual(result.today_consumption, {})
+                    self.assertEqual(result.hourly_consumption, {})
+                    self.assertEqual(coordinator._rate_limited_until, 0)
                     self.assertEqual(
-                        len(coordinator._consumption_requests["device-1"]), 2
+                        coordinator._consumption_limited_until, {"device-1": 5000}
                     )
-                    if isinstance(failure, api.MedusaRateLimitError):
-                        self.assertEqual(coordinator._rate_limited_until, 1060)
-                        clock.monotonic += 61
-                        client.async_get_hourly_consumption.side_effect = None
-                        result = await coordinator._async_update_data()
-                        self.assertEqual(result.hourly_consumption, {})
-                        client.async_get_hourly_consumption.assert_awaited_once()
+                    coordinator._async_reconcile_pending_commands.assert_awaited_once()
+                    coordinator.async_set_updated_data(result)
+                    await coordinator.async_refresh_device("device-1")
+                    # Even a manually reset batch timer cannot bypass Retry-After.
+                    clock.monotonic += 2000
+                    clock.now += timedelta(seconds=2000)
+                    coordinator._consumption_attempted_at = 0
+                    await coordinator._async_update_data()
+                    getattr(client, route).assert_awaited_once()
+
+    async def test_unavailable_quota_store_blocks_only_consumption(self):
+        now = datetime(2026, 12, 4, 12, 5, tzinfo=timezone.utc)
+        client = self.client(now)
+        coordinator = make_coordinator(client)
+        coordinator._consumption_store = types.SimpleNamespace(
+            async_reserve=AsyncMock(
+                side_effect=coordinator_module.ConsumptionStoreError()
+            )
+        )
+        with consumption_clock(now):
+            result = await coordinator._async_update_data()
+        self.assertIn("device-1", result.devices)
+        self.assertEqual(result.today_consumption, {})
+        self.assertEqual(result.hourly_consumption, {})
+        client.async_get_consumption.assert_not_awaited()
+        client.async_get_hourly_consumption.assert_not_awaited()
+        self.assertTrue(coordinator._consumption_store_failed)
+
+    async def test_failed_cooldown_save_cannot_block_device_bootstrap(self):
+        now = datetime(2026, 12, 4, 12, 5, tzinfo=timezone.utc)
+        client = self.client(now)
+        client.async_get_consumption.side_effect = api.MedusaRateLimitError("limited")
+        coordinator = make_coordinator(client)
+        coordinator._consumption_store = types.SimpleNamespace(
+            async_reserve=AsyncMock(return_value=True),
+            async_block=AsyncMock(
+                side_effect=coordinator_module.ConsumptionStoreError()
+            ),
+        )
+        with consumption_clock(now):
+            result = await coordinator._async_update_data()
+            self.assertEqual(coordinator._consumption_limited_until, {"device-1": 1300})
+        self.assertIn("device-1", result.devices)
+        self.assertTrue(coordinator._consumption_store_failed)
+        client.async_get_hourly_consumption.assert_not_awaited()
 
     async def test_removed_device_hourly_value_is_discarded_during_cache_hit(self):
         now = datetime(2026, 11, 18, 12, 5, tzinfo=timezone.utc)
@@ -1961,25 +2080,14 @@ class RateLimitTests(unittest.IsolatedAsyncioTestCase):
             await coordinator._async_update_data()
         client.async_get_devices.assert_awaited_once_with()
 
-    async def test_consumption_429_cancels_siblings(self) -> None:
+    async def test_consumption_429_does_not_cancel_other_devices(self) -> None:
+        now = datetime(2026, 12, 4, 12, tzinfo=timezone.utc)
         devices = [device(f"device-{index}") for index in range(5)]
-        started: set[str] = set()
-        cancelled: set[str] = set()
-        enough_started = asyncio.Event()
-        never_finish = asyncio.Event()
 
         async def get_consumption(device_id: str, **_kwargs):
-            started.add(device_id)
-            if len(started) >= 4:
-                enough_started.set()
             if device_id == "device-0":
-                await enough_started.wait()
                 raise api.MedusaRateLimitError("slow down", retry_after=60)
-            try:
-                await never_finish.wait()
-            except asyncio.CancelledError:
-                cancelled.add(device_id)
-                raise
+            return [models.DailyConsumption(now.date(), 42.0)]
 
         client = types.SimpleNamespace(
             async_get_devices=AsyncMock(return_value=devices),
@@ -1987,13 +2095,13 @@ class RateLimitTests(unittest.IsolatedAsyncioTestCase):
             async_get_consumption=AsyncMock(side_effect=get_consumption),
         )
         coordinator = make_coordinator(client)
-
-        with self.assertRaises(UpdateFailed):
-            await coordinator._async_update_data()
-
-        self.assertGreater(coordinator._rate_limited_until, time.monotonic())
-        self.assertGreaterEqual(len(started), 4)
-        self.assertEqual(cancelled, started - {"device-0"})
+        with consumption_clock(now):
+            result = await coordinator._async_update_data()
+        self.assertEqual(set(result.devices), {item.device_id for item in devices})
+        self.assertNotIn("device-0", result.today_consumption)
+        self.assertEqual(len(result.today_consumption), 4)
+        self.assertEqual(client.async_get_consumption.await_count, 5)
+        self.assertEqual(coordinator._rate_limited_until, 0)
 
 
 if __name__ == "__main__":

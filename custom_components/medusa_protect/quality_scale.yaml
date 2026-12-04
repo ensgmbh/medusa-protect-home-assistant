@@ -1,5 +1,5 @@
 rules:
-  # Bronze target for the first public beta.
+  # Engineering progress; this is not an awarded Home Assistant quality level.
   config_flow: done
   test-before-configure: done
   unique-config-entry: done
@@ -26,7 +26,7 @@ rules:
   brands: done
   diagnostics: done
 
-  # Further quality work tracked during beta.
+  # Additional maintenance targets.
   config-entry-unloading: done
   entity-unavailable: done
   action-exceptions:

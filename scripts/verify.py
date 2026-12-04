@@ -25,6 +25,9 @@ REQUIRED_FILES = (
     ROOT / "CONTRIBUTING.md",
     ROOT / "SECURITY.md",
     ROOT / "docs" / "TESTING.md",
+    ROOT / "docs" / "CUSTOMER_GUIDE.md",
+    ROOT / "docs" / "CUSTOMER_GUIDE.de.md",
+    ROOT / "docs" / "images" / "medusa-home-assistant.svg",
     ROOT / "hacs.json",
     ROOT / "pyproject.toml",
     INTEGRATION / "diagnostics.py",
@@ -117,7 +120,7 @@ def check_required_files() -> None:
 
 
 def check_manifest() -> None:
-    """Validate the stable integration and HACS metadata used for beta releases."""
+    """Validate integration and HACS release metadata."""
 
     manifest = load_json(INTEGRATION / "manifest.json")
     expected = {
@@ -133,7 +136,9 @@ def check_manifest() -> None:
     if not isinstance(version, str) or SEMVER_PATTERN.fullmatch(version) is None:
         raise VerificationError("manifest.json must contain a valid SemVer version")
     if "alpha" in version.lower():
-        raise VerificationError("Public-beta metadata must not use an alpha version")
+        raise VerificationError(
+            "Customer release metadata must not use an alpha version"
+        )
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     if version not in changelog:
         raise VerificationError(
@@ -383,19 +388,19 @@ def check_api_boundaries() -> None:
 
 
 def check_readme() -> None:
-    """Keep the beta and safety limitations visible in both languages."""
+    """Keep installation, cloud dependency and control limitations explicit."""
 
     requirements = {
         "README.md": (
-            "private",
-            "cloud_polling",
-            "read-only",
+            "custom repository",
+            "internet access",
+            "does not automatically resend",
             "does not replace",
         ),
         "README.de.md": (
-            "beta",
-            "cloud_polling",
-            "keine automatische",
+            "hacs-repository",
+            "internetverbindung",
+            "nicht automatisch erneut",
             "ersetzt weder",
         ),
     }

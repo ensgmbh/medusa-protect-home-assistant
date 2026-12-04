@@ -77,7 +77,13 @@ class ReleaseExportTests(unittest.TestCase):
         names = {item["path"] for item in inventory["repositoryFiles"]}
         self.assertNotIn("AGENTS.md", names)
         self.assertEqual(
-            {name for name in names if name.startswith("docs/")}, {"docs/TESTING.md"}
+            {name for name in names if name.startswith("docs/")},
+            {
+                "docs/TESTING.md",
+                "docs/CUSTOMER_GUIDE.md",
+                "docs/CUSTOMER_GUIDE.de.md",
+                "docs/images/medusa-home-assistant.svg",
+            },
         )
         self.assertFalse((target / "repository/.git").exists())
         self.assertEqual((target / "repository/README.md").read_bytes(), b"public\n")

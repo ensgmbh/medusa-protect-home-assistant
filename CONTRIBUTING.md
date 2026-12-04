@@ -1,39 +1,24 @@
-# Contributing
+# Contributing to Medusa Protect
 
-Medusa Protect is a customer-facing cloud integration for a physical water
-system. Keep behaviour predictable, reported states truthful and customer
-data private. The beta.11 candidate remains private pending production API
-acceptance and real-device approval.
+Thank you for helping improve Medusa Protect for Home Assistant. The integration
+connects a real water installation to a customer's smart home. Changes should
+keep its behavior predictable, its status truthful and its data private.
 
-## Scope and invariants
+## Start with the right channel
 
-- Use only the dedicated customer-scoped API. Keep Development and Production
-  identities and sessions separate.
-- Discover the signed-in customer's devices. Never substitute the first device
-  for missing intended hardware.
-- Missing or ambiguous values stay unknown. Separate connectivity from freshness
-  and use only documented units.
-- Closing and opening are separate explicit actions, each disabled by default
-  and requiring its own device opt-in. Opening additionally requires the
-  dedicated session scope and a current confirmed no-leak state. Lifecycle
-  events never send a valve command; closing must never act as a toggle.
-- Valve position is a read-only enum sensor. Each direction uses its own button
-  through `button.press`, with all coordinator and durable-journal guards.
-  Never reintroduce an active valve entity or generic valve action. Preserve
-  disabled legacy registry entries and their history on upgrade.
-- Persist the command reservation before submission. Never replay a command
-  after timeout, restart, token refresh or reconnect. Reconcile uncertainty by
-  reading; a requested position is not a confirmed position.
-- Logs, public fixtures, diagnostics and screenshots must not expose real
-  credentials, identities, locations or consumption history.
+- Use [GitHub Issues](https://github.com/ensgmbh/medusa-protect-home-assistant/issues)
+  for reproducible integration defects and focused feature requests.
+- Contact [Medusa Support](https://support.medusa-protect.com) for account,
+  device, installation, leak or physical valve questions.
+- Follow [Security](SECURITY.md) for private vulnerability reports.
 
-Use [Medusa Support](https://support.medusa-protect.com) for accounts, devices,
-leaks and uncertain physical states; [Security](SECURITY.md) for confidential
-vulnerability reports. The private pilot has no public issue workflow yet.
+Include the integration and Home Assistant versions, installation method,
+expected and observed behavior, and minimal reproduction steps. Use synthetic
+data; do not attach customer details or raw server responses.
 
-## Checks and review
+## Development and checks
 
-Use the Python version declared by the workflow:
+Use the Python version declared in the repository's workflow. Run:
 
 ```sh
 python scripts/verify.py
@@ -42,32 +27,60 @@ python -m ruff check .
 python -m ruff format --check .
 ```
 
-Add meaningful tests for changed behaviour and failure paths. Valve-control
-changes cover separate opt-ins and scopes, stale/offline data, concurrent
-requests, restart recovery, uncertain submission, persistence failure and
-rejection of either action when its safeguards are not satisfied. An unresolved
-command in either direction must block both actions without deleting its journal.
-See [Testing](docs/TESTING.md). Dependency stubs do not replace HA runtime or
-physical-device tests.
+Keep changes focused. Explain the user-visible problem, resulting behavior,
+validation, and any implications for authentication, data retention or valve
+control. Add tests for changed behavior and important failure paths. See
+[Testing](docs/TESTING.md) for release and runtime verification.
 
-Keep English/German documentation and translations aligned. Describe cloud
-polling without claiming local control, guaranteed delivery, HACS default
-listing or Core approval. Explain the user-visible problem, resulting behaviour,
-checks and session/privacy/valve implications in each focused change.
+Keep English and German documentation and translations aligned. Use Medusa
+terminology throughout the customer experience. Describe cloud polling,
+measurement age and installation through a HACS custom repository accurately.
+Do not imply local control, instantaneous measurements, guaranteed delivery,
+HACS default listing or Home Assistant endorsement.
 
-## Public source export
+## Behavioral requirements
 
-The development repository contains private release evidence. Never push its
-history or copy its whole directory to a public repository. Create a fresh,
-reviewable local export:
+- Use only the dedicated customer-scoped Medusa API. Keep Production and
+  Development identities and sessions separate.
+- Discover devices belonging to the signed-in customer. Never replace a missing
+  intended device with the first device returned by the API.
+- Leave missing or ambiguous values unknown. Keep connectivity separate from
+  data freshness; use documented units and measurement timestamps.
+- Keep current leak status independent of historical pressure-test outcomes.
+- Closing and opening are separate explicit actions, each requiring its own
+  device opt-in. Opening additionally requires account permission and a current
+  no-leak state. Lifecycle events never send valve commands.
+- Preserve the read-only valve-position sensor and separate action buttons.
+  Do not reintroduce a toggle or an unguarded generic valve action. Preserve
+  disabled legacy entities and their history when upgrading existing entries.
+- Reserve each command durably before submission. Never replay it after timeout,
+  restart, token refresh or reconnect. Read the outcome to reconcile uncertainty.
+- An unresolved command in either direction blocks both actions. Never remove
+  or reclassify the journal merely to permit another action.
+- Preserve consumption request budgets and server cooldowns across restarts.
+  A consumption-only failure must not disable unrelated device monitoring.
+- Keep credentials, account/device identifiers, locations and real usage history
+  out of logs, public fixtures, screenshots and downloadable diagnostics.
+
+Command changes need tests for separate permissions, stale/offline states,
+concurrent calls, uncertain submission, persistence failure, restart recovery
+and server rejection. Offline tests do not prove physical valve movement.
+
+## Release packaging
+
+The exporter creates a deterministic, history-free package from an explicit
+allowlist of public source, documentation and tests:
 
 ```sh
 python scripts/export_release.py ../medusa-ha-release-review
 ```
 
-The target must not exist. The exporter copies only named public files, rejects
-links and detectable secrets/personal data, and creates a deterministic runtime
-ZIP with SHA-256 inventory. New runtime/test files need an explicit allowlist
-entry. Inspect the inventory and every public document: automated checks cannot
-prove that arbitrary prose or images are safe. Exporting does not grant approval
-or publish anything. Release decisions remain separate from code review.
+The target must not exist. New files require an explicit allowlist entry.
+Inspect `EXPORT_MANIFEST.json`, file and ZIP checksums, and the complete exported
+content. Run the normal checks again in its `repository` directory. Automated
+scans do not replace a review of text, images and repository history.
+
+HACS and Hassfest validation must pass without ignored checks. Review the
+release notes, supported Home Assistant versions and compatibility of persisted
+sessions and command journals before publication. A successful export or CI
+run does not by itself authorize a release or prove a physical field test.
