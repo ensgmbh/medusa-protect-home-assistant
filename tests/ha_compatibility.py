@@ -20,6 +20,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import AsyncMock, patch
 
+from aiohttp.resolver import AsyncResolver
 from homeassistant import auth, bootstrap, config_entries, loader
 from homeassistant.auth import auth_store
 from homeassistant.config_entries import ConfigEntryState
@@ -91,6 +92,17 @@ async def exercise(config_dir: str) -> dict:
     hass.loop.set_exception_handler(capture_error)
     entry = None
     with ExitStack() as stack:
+        # Match HA's own mock_zeroconf_resolver fixture: retain the real HA
+        # ClientSession/connector lifecycle without starting LAN discovery.
+        # HTTP is separately forbidden below; this resolver performs no queries.
+        resolver = AsyncResolver()
+        resolver.real_close = resolver.close
+        stack.enter_context(
+            patch(
+                "homeassistant.helpers.aiohttp_client._async_make_resolver",
+                return_value=resolver,
+            )
+        )
         external_http = stack.enter_context(
             patch(
                 "aiohttp.ClientSession._request",
