@@ -1,0 +1,215 @@
+name: Release packages
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing stable release tag, for example v1.0.0
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: release-packages-${{ inputs.tag || github.event.release.tag_name }}
+  cancel-in-progress: false
+
+env:
+  RELEASE_TAG: ${{ inputs.tag || github.event.release.tag_name }}
+
+jobs:
+  build:
+    name: Verify and package selected tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Validate stable tag
+        shell: bash
+        run: |
+          if [[ ! "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo 'Only an existing stable vMAJOR.MINOR.PATCH tag is accepted.' >&2
+            exit 1
+          fi
+      - name: Check out the selected tag
+        uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - name: Require exact version and successful source checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import pathlib
+          import re
+          import subprocess
+
+          tag = os.environ["RELEASE_TAG"]
+          repository = os.environ["GITHUB_REPOSITORY"]
+          version = json.loads(pathlib.Path("custom_components/medusa_protect/manifest.json").read_text())["version"]
+          if not re.fullmatch(r"(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)", version) or tag != f"v{version}":
+              raise SystemExit("Release tag does not match the stable manifest version")
+          sha = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+          if not re.fullmatch(r"[0-9a-f]{40}", sha):
+              raise SystemExit("Invalid checked-out commit")
+          required = {
+              "python-checks.yml": "Python checks",
+              "hassfest.yml": "Hassfest",
+              "hacs.yml": "HACS validation",
+              "ha-compatibility.yml": "Home Assistant compatibility",
+          }
+          checks = []
+          for workflow, name in required.items():
+              result = json.loads(subprocess.check_output([
+                  "gh", "api", "--method", "GET",
+                  f"repos/{repository}/actions/workflows/{workflow}/runs",
+                  "-f", f"head_sha={sha}", "-f", "event=push", "-f", "branch=main", "-f", "per_page=100",
+              ], text=True))
+              runs = sorted(
+                  (run for run in result["workflow_runs"] if run["head_sha"] == sha and run["event"] == "push" and run["head_branch"] == "main"),
+                  key=lambda run: (run["run_number"], run["run_attempt"], run["id"]),
+                  reverse=True,
+              )
+              if not runs or runs[0]["name"] != name or runs[0]["status"] != "completed" or runs[0]["conclusion"] != "success":
+                  raise SystemExit(f"Required check is missing, pending or failed for {sha}: {name}")
+              checks.append({"workflow": workflow, "run_id": runs[0]["id"], "url": runs[0]["html_url"]})
+          metadata = {"tag": tag, "version": version, "commit": sha, "checks": checks}
+          pathlib.Path(os.environ["RUNNER_TEMP"], "release-metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
+          print(f"Verified {tag} at {sha}; all four required checks passed")
+          PY
+      - name: Verify repository and build the allowlisted package
+        shell: bash
+        run: |
+          python scripts/verify.py
+          python scripts/export_release.py "$RUNNER_TEMP/medusa-release-export"
+          python - <<'PY'
+          import hashlib
+          import json
+          import os
+          import pathlib
+          import shutil
+
+          root = pathlib.Path(os.environ["RUNNER_TEMP"])
+          export = root / "medusa-release-export"
+          metadata = json.loads((root / "release-metadata.json").read_text())
+          inventory = json.loads((export / "EXPORT_MANIFEST.json").read_text())
+          name = f"medusa_protect-{metadata['version']}.zip"
+          if inventory["version"] != metadata["version"] or inventory["runtimeArchive"]["path"] != name:
+              raise SystemExit("Export version does not match the selected release")
+          digest = hashlib.sha256((export / name).read_bytes()).hexdigest()
+          if digest != inventory["runtimeArchive"]["sha256"]:
+              raise SystemExit("Export checksum does not match the generated package")
+          assets = root / "medusa-release-assets"
+          assets.mkdir()
+          shutil.copyfile(export / name, assets / name)
+          (assets / "SHA256SUMS").write_text(f"{digest}  {name}\n")
+          metadata["package"] = name
+          metadata["sha256"] = digest
+          (assets / "release-metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
+          print(f"Built {name}; SHA-256 {digest}")
+          PY
+      - name: Transfer the checked package to the publish job
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: medusa-release-assets
+          path: ${{ runner.temp }}/medusa-release-assets/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Attach verified assets without replacement
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Retrieve only this run's verified package
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: medusa-release-assets
+          path: ${{ runner.temp }}/medusa-release-assets/
+      - name: Verify the tag and attach missing assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python - <<'PY'
+          import hashlib
+          import json
+          import os
+          import pathlib
+          import re
+          import subprocess
+          import tempfile
+
+          repository = os.environ["GITHUB_REPOSITORY"]
+          tag = os.environ["RELEASE_TAG"]
+          assets = pathlib.Path(os.environ["RUNNER_TEMP"], "medusa-release-assets")
+          metadata = json.loads((assets / "release-metadata.json").read_text())
+          if not re.fullmatch(r"v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)", tag):
+              raise SystemExit("Invalid stable tag")
+          if metadata["tag"] != tag or metadata["version"] != tag[1:] or not re.fullmatch(r"[0-9a-f]{40}", metadata["commit"]):
+              raise SystemExit("Build metadata does not match this release")
+          package = f"medusa_protect-{metadata['version']}.zip"
+          if metadata["package"] != package:
+              raise SystemExit("Unexpected package name")
+          digest = hashlib.sha256((assets / package).read_bytes()).hexdigest()
+          if digest != metadata["sha256"] or (assets / "SHA256SUMS").read_text() != f"{digest}  {package}\n":
+              raise SystemExit("Artifact checksums do not match")
+
+          def api(path):
+              return json.loads(subprocess.check_output(["gh", "api", f"repos/{repository}/{path}"], text=True))
+
+          def verify_tag():
+              obj = api(f"git/ref/tags/{tag}")["object"]
+              for _ in range(5):
+                  if obj["type"] != "tag":
+                      break
+                  obj = api(f"git/tags/{obj['sha']}")["object"]
+              if obj["type"] != "commit" or obj["sha"] != metadata["commit"]:
+                  raise SystemExit("Release tag moved or no longer identifies the verified commit")
+
+          def verify_remote_asset(name):
+              with tempfile.TemporaryDirectory(prefix="medusa-release-verify-") as temporary:
+                  subprocess.run([
+                      "gh", "release", "download", tag, "--repo", repository,
+                      "--pattern", name, "--dir", temporary,
+                  ], check=True)
+                  remote = pathlib.Path(temporary, name).read_bytes()
+                  if hashlib.sha256(remote).digest() != hashlib.sha256((assets / name).read_bytes()).digest():
+                      raise SystemExit(f"Existing asset differs; refusing replacement: {name}")
+
+          verify_tag()
+          release = api(f"releases/tags/{tag}")
+          if release["tag_name"] != tag or release["prerelease"]:
+              raise SystemExit("An existing non-prerelease release is required")
+          # A manually dispatched run may prepare assets on an existing draft.
+          # This job never creates/publishes a release or changes its tag.
+          existing = {asset["name"] for asset in release["assets"]}
+          missing = []
+          for name in (package, "SHA256SUMS"):
+              if name in existing:
+                  verify_remote_asset(name)
+              else:
+                  missing.append(str(assets / name))
+          if missing:
+              verify_tag()
+              # No --clobber: GitHub rejects an asset-name race instead of overwriting.
+              subprocess.run(["gh", "release", "upload", tag, *missing, "--repo", repository], check=True)
+          for name in (package, "SHA256SUMS"):
+              verify_remote_asset(name)
+          verify_tag()
+          print(f"Verified release assets for {tag} at {metadata['commit']}; SHA-256 {digest}")
+          PY

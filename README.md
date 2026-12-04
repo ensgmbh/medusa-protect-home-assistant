@@ -1,6 +1,4 @@
-<p align="center">
-  <img src="custom_components/medusa_protect/brand/icon@2x.png" alt="Medusa Protect" width="88" height="88">
-</p>
+![Medusa Protect](custom_components/medusa_protect/brand/icon.png)
 
 # Medusa Protect for Home Assistant
 
