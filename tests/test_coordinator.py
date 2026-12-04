@@ -1505,16 +1505,19 @@ class ConsumptionCacheTests(unittest.IsolatedAsyncioTestCase):
         coordinator = make_coordinator(client)
         coordinator._known_day = "1900-01-01"
         coordinator._consumption_cache = {"device-1": 42.0}
-        coordinator._consumption_attempted_at = 123.0
 
-        result = await coordinator._async_update_consumption([device()])
-        immediate_retry = await coordinator._async_update_consumption([device()])
+        now = datetime(2026, 12, 4, 12, tzinfo=timezone.utc)
+        with consumption_clock(now) as clock:
+            clock.monotonic = 10_000.0
+            coordinator._consumption_attempted_at = clock.monotonic - 1800.0
+            result = await coordinator._async_update_consumption([device()])
+            immediate_retry = await coordinator._async_update_consumption([device()])
 
         self.assertEqual(result, {})
         self.assertEqual(immediate_retry, {})
         self.assertEqual(coordinator._consumption_cache, {})
-        self.assertGreater(coordinator._consumption_attempted_at, 0.0)
-        self.assertNotEqual(coordinator._known_day, "1900-01-01")
+        self.assertEqual(coordinator._consumption_attempted_at, clock.monotonic)
+        self.assertEqual(coordinator._known_day, now.date().isoformat())
         client.async_get_consumption.assert_awaited_once()
 
     async def test_wrong_response_day_is_unknown_instead_of_zero(self) -> None:
