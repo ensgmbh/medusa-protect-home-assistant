@@ -1,0 +1,113 @@
+name: Bug report
+description: Report a reproducible problem in the Medusa Protect Home Assistant integration.
+title: "[Bug]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting an integration problem.
+
+        Do not use this form for an active leak, water damage, an uncertain physical valve state, an account problem, or a security vulnerability. Use Medusa Protect Support for product incidents and GitHub Private Vulnerability Reporting for security issues.
+
+        Never paste passwords, access or refresh tokens, customer details, real device identifiers, locations, complete water usage history, or unreviewed diagnostic files.
+
+  - type: input
+    id: integration_version
+    attributes:
+      label: Integration version
+      description: Find this in HACS, the downloaded release, or `manifest.json`.
+      placeholder: 0.1.0-beta.1
+    validations:
+      required: true
+
+  - type: input
+    id: home_assistant_version
+    attributes:
+      label: Home Assistant version
+      placeholder: 2026.8.0
+    validations:
+      required: true
+
+  - type: dropdown
+    id: installation_method
+    attributes:
+      label: Installation method
+      options:
+        - HACS custom repository
+        - Manual installation
+        - Development checkout
+        - Other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: home_assistant_installation
+    attributes:
+      label: Home Assistant installation type
+      options:
+        - Home Assistant OS
+        - Home Assistant Container
+        - Home Assistant Core
+        - Home Assistant Supervised
+        - Unknown or other
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: Describe what went wrong and which entity or integration screen is affected.
+      placeholder: A concise description without customer or device-identifying data.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: List the smallest repeatable sequence that produces the problem.
+      placeholder: |
+        1. Open ...
+        2. Select ...
+        3. Observe ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behaviour
+      description: Include relevant timestamps and whether the Medusa app showed a different state, but remove identifying information.
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Sanitized logs or diagnostics
+      description: Optional. Review every line and remove credentials and personal, customer, device, location, and usage data before posting.
+      render: text
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched existing issues for the same problem.
+          required: true
+        - label: I am testing the latest version available through my installation method.
+          required: true
+        - label: I removed credentials, tokens, customer data, device identifiers, locations, and private usage information.
+          required: true
+        - label: If this concerns a valve command, I verified the real valve state in the Medusa app or on site before sending another command.
+          required: false
+        - label: This report is not an active leak, water-damage emergency, or security vulnerability.
+          required: true

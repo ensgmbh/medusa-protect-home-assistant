@@ -1,0 +1,49 @@
+rules:
+  # Bronze target for the first public beta.
+  config_flow: done
+  test-before-configure: done
+  unique-config-entry: done
+  config-flow-test-coverage:
+    status: todo
+    comment: Add full Home Assistant config-flow tests before claiming Bronze.
+  runtime-data: done
+  test-before-setup: done
+  appropriate-polling: done
+  entity-unique-id: done
+  has-entity-name: done
+  entity-event-setup: done
+  dependency-transparency: done
+  action-setup:
+    status: exempt
+    comment: The integration registers no custom actions.
+  common-modules: done
+  docs-high-level-description: done
+  docs-installation-instructions: done
+  docs-removal-instructions: done
+  docs-actions:
+    status: exempt
+    comment: The integration registers no custom actions.
+  brands: done
+  diagnostics: done
+
+  # Further quality work tracked during beta.
+  config-entry-unloading: done
+  entity-unavailable: done
+  action-exceptions:
+    status: done
+  reauthentication-flow: done
+  integration-owner: done
+  docs-installation-parameters: done
+  docs-configuration-parameters: done
+  entity-translations: done
+  entity-device-class: done
+  devices: done
+  discovery:
+    status: exempt
+    comment: Customer accounts are configured explicitly and cannot be discovered locally.
+  docs-supported-functions: done
+  docs-data-update: done
+  docs-known-limitations: done
+  docs-troubleshooting: done
+  inject-websession: done
+  strict-typing: todo

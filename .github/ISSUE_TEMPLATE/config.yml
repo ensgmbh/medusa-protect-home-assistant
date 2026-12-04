@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Medusa Protect product and customer support
+    url: https://support.medusa-protect.com
+    about: Use this route for customer accounts, physical devices, alarms, leaks, or an uncertain real valve state.
+  - name: Report a security vulnerability privately
+    url: https://github.com/ensgmbh/medusa-protect-home-assistant/security/advisories/new
+    about: Do not disclose credentials, customer data, valve-security issues, or vulnerabilities in a public issue.

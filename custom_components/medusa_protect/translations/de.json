@@ -1,0 +1,194 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "Dieses Medusa-Protect-Kundenkonto ist bereits eingerichtet.",
+      "reauth_successful": "Medusa Protect wurde erfolgreich neu angemeldet.",
+      "wrong_account": "Die Zugangsdaten gehören zu einem anderen Medusa-Kundenkonto.",
+      "invalid_environment": "Die gespeicherte API-Umgebung ist ungültig. Bitte richten Sie die Integration erneut ein."
+    },
+    "error": {
+      "cannot_connect": "Die Medusa-Cloud ist derzeit nicht erreichbar.",
+      "invalid_auth": "Anmeldung für dieses Konto in der gewählten Umgebung nicht möglich. Bitte Zugangsdaten und Kontofreigabe prüfen.",
+      "unknown": "Ein unerwarteter Fehler ist aufgetreten."
+    },
+    "step": {
+      "reauth_confirm": {
+        "data": {
+          "password": "Passwort"
+        },
+        "data_description": {
+          "password": "Wird nur verwendet, um neue Zugriffstoken von der Medusa-Cloud abzurufen. Die Integration speichert das Passwort nicht."
+        },
+        "description": "Gib das Passwort dieses Kundenkontos ein, um Medusa Protect erneut zu verbinden.",
+        "title": "Medusa Protect erneut verbinden"
+      },
+      "user": {
+        "data": {
+          "email": "E-Mail-Adresse",
+          "password": "Passwort",
+          "environment": "Umgebung"
+        },
+        "data_description": {
+          "email": "Die E-Mail-Adresse des Kundenkontos aus der Medusa-App.",
+          "password": "Wird nur zur Anmeldung an der Medusa-Cloud verwendet. Die Integration speichert das Passwort nicht.",
+          "environment": "Entwicklung nur für freigegebene Testkonten. Ihre Anmeldung wird ausschließlich an die gewählte Umgebung gesendet."
+        },
+        "description": "Verbinde dein Medusa-Kundenkonto in der passenden Umgebung. Das Passwort wird nicht gespeichert. Wasserabsperren ist zunächst ausgeschaltet und lässt sich anschließend in den Optionen aktivieren.",
+        "title": "Medusa Protect verbinden"
+      }
+    }
+  },
+  "entity": {
+    "button": {
+      "close_water": {
+        "name": "Wasser absperren"
+      },
+      "open_water": {
+        "name": "Wasser öffnen"
+      }
+    },
+    "binary_sensor": {
+      "connectivity": {
+        "name": "Verbindung"
+      },
+      "leak": {
+        "name": "Leckage erkannt"
+      }
+    },
+    "sensor": {
+      "valve_state": {
+        "name": "Ventilzustand",
+        "state": {
+          "open": "Offen",
+          "closed": "Geschlossen",
+          "opening": "Öffnet",
+          "closing": "Schließt"
+        }
+      },
+      "last_seen": {
+        "name": "Letztes Geräteupdate"
+      },
+      "today_water_consumption": {
+        "name": "Wasserverbrauch heute"
+      },
+      "water_temperature": {
+        "name": "Wassertemperatur"
+      },
+      "water_pressure": {
+        "name": "Wasserdruck"
+      },
+      "last_pressure_test": {
+        "name": "Letzter Drucktest",
+        "state": {
+          "passed": "Bestanden",
+          "failed": "Nicht bestanden",
+          "inconclusive": "Nicht eindeutig"
+        }
+      },
+      "last_pressure_test_at": {
+        "name": "Letzter Drucktest – Zeitpunkt"
+      },
+      "data_freshness": {
+        "name": "Datenaktualität",
+        "state": {
+          "fresh": "Aktuell",
+          "stale": "Veraltet",
+          "unknown": "Unbekannt"
+        }
+      },
+      "close_command_state": {
+        "name": "Letzter Absperrauftrag",
+        "state": {
+          "idle": "Kein Auftrag",
+          "queued": "Wartet auf Übertragung",
+          "delivered": "Übertragen, unbestätigt",
+          "confirmed": "Vom Gerät bestätigt",
+          "rejected": "Abgelehnt",
+          "timed-out": "Zeitüberschreitung, ungeklärt",
+          "unknown": "Ausgang ungeklärt",
+          "requesting": "Absperren angefordert",
+          "checking": "Bestätigung wird geprüft",
+          "unconfirmed": "Nicht bestätigt – prüfen"
+        }
+      },
+      "open_command_state": {
+        "name": "Letzter Öffnungsauftrag",
+        "state": {
+          "idle": "Kein Auftrag",
+          "queued": "Wartet auf Übertragung",
+          "delivered": "Übertragen, unbestätigt",
+          "confirmed": "Vom Gerät bestätigt",
+          "rejected": "Abgelehnt",
+          "timed-out": "Zeitüberschreitung, ungeklärt",
+          "unknown": "Ausgang ungeklärt",
+          "requesting": "Öffnen angefordert",
+          "checking": "Bestätigung wird geprüft",
+          "unconfirmed": "Nicht bestätigt – prüfen"
+        }
+      },
+      "total_water_consumption": {
+        "name": "Gesamtzählerstand"
+      },
+      "last_hour_average_flow": {
+        "name": "Durchfluss Ø – letzte volle Stunde"
+      }
+    },
+    "valve": {
+      "water_valve": {
+        "name": "Wasserventil"
+      }
+    }
+  },
+  "exceptions": {
+    "close_disabled": {
+      "message": "Wasserabsperren ist für dieses Gerät nicht freigegeben. Wähle seine Seriennummer in den Medusa-Protect-Optionen."
+    },
+    "close_unconfirmed": {
+      "message": "Das Absperren ist noch nicht sicher bestätigt. Prüfe den Absperrauftrag und den tatsächlichen Ventilzustand in der Medusa-App oder vor Ort. Es wird kein zweiter Befehl automatisch gesendet."
+    },
+    "close_failed": {
+      "message": "Absperren derzeit nicht möglich oder vom Dienst abgelehnt. Prüfe Verbindung, Datenaktualität und Medusa-App."
+    },
+    "open_disabled": {
+      "message": "Wasseröffnen ist für dieses Gerät nicht freigegeben. Wähle seine Seriennummer separat in den Medusa-Protect-Optionen aus. Zusätzlich benötigt dein Medusa-Konto die Berechtigung zum Öffnen."
+    },
+    "open_unconfirmed": {
+      "message": "Das Öffnen ist noch nicht sicher bestätigt. Prüfe den Öffnungsauftrag und den tatsächlichen Ventilzustand in der Medusa-App oder vor Ort. Es wird kein zweiter Befehl automatisch gesendet."
+    },
+    "open_failed": {
+      "message": "Öffnen derzeit nicht möglich oder vom Dienst abgelehnt. Prüfe Verbindung, Datenaktualität, Ventilstellung und offene Aufträge. Ein ungeklärter Auftrag muss zuerst geprüft werden."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "consumption_interval": "Aktualisierungsintervall Verbrauch",
+          "scan_interval": "Aktualisierungsintervall Geräte",
+          "allowed_close_device_ids": "Wasserabsperren für diese Geräte erlauben",
+          "allowed_open_device_ids": "Wasseröffnen für diese Geräte erlauben"
+        },
+        "data_description": {
+          "consumption_interval": "Wie oft Tagesverbrauch und Stundenmittel aktualisiert werden. Gemeinsame Verbrauchsabfragen frühestens alle 30 Minuten; Serverwartezeiten können den Abruf verzögern.",
+          "scan_interval": "Wie oft der Gerätezustand aus der Medusa-Cloud aktualisiert wird.",
+          "allowed_close_device_ids": "Wähle nur die Geräte, deren Wasserzufuhr Home Assistant absperren darf. Seriennummern prüfen. Eine leere Auswahl erlaubt kein Gerät; neu erkannte Geräte bleiben gesperrt. Diese Auswahl erlaubt kein Öffnen.",
+          "allowed_open_device_ids": "Erlaubt Home Assistant, die Wasserzufuhr für jedes ausgewählte Gerät bewusst zu öffnen. Seriennummern prüfen. Standardmäßig aus; neue Geräte bleiben gesperrt. Die Freigabe zum Absperren gilt hierfür nicht. Nur aktuell lesbare, online gemeldete Geräte mit bekannter Ventilstellung und ausdrücklichem Status „keine Leckage“ sind auswählbar. Speichern öffnet kein Ventil."
+        },
+        "description": "Wähle Aktualisierungsintervalle und die einzelnen Geräte für jede Aktion. Öffnen benötigt eine eigene Freigabe und die entsprechende Berechtigung deines Medusa-Kontos. Speichern sendet keinen Befehl.",
+        "title": "Medusa-Protect-Optionen"
+      }
+    },
+    "error": {
+      "invalid_close_devices": "Wähle nur aktuell lesbare Geräte dieses Kontos. Lade die Integration neu, falls das gewünschte Gerät fehlt.",
+      "invalid_open_devices": "Wähle nur aktuell lesbare, online gemeldete Geräte mit bekannter Ventilstellung und Status „keine Leckage“ dieses Kontos."
+    }
+  },
+  "selector": {
+    "environment": {
+      "options": {
+        "development": "Entwicklung (Testumgebung)",
+        "production": "Produktion (echtes Kundenkonto)"
+      }
+    }
+  }
+}

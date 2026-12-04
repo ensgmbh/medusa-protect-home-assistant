@@ -1,0 +1,194 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "This Medusa Protect customer account is already configured.",
+      "reauth_successful": "Medusa Protect was reauthenticated successfully.",
+      "wrong_account": "The credentials belong to a different Medusa customer account.",
+      "invalid_environment": "The stored API environment is invalid. Please set up the integration again."
+    },
+    "error": {
+      "cannot_connect": "Unable to connect to the Medusa cloud.",
+      "invalid_auth": "Cannot sign in to this account in the selected environment. Check credentials and account access.",
+      "unknown": "An unexpected error occurred."
+    },
+    "step": {
+      "reauth_confirm": {
+        "data": {
+          "password": "Password"
+        },
+        "data_description": {
+          "password": "Used only to obtain new access tokens from the Medusa cloud. The password is not stored by the integration."
+        },
+        "description": "Enter the password for this customer account to reconnect Medusa Protect.",
+        "title": "Reconnect Medusa Protect"
+      },
+      "user": {
+        "data": {
+          "email": "Email address",
+          "password": "Password",
+          "environment": "Environment"
+        },
+        "data_description": {
+          "email": "The customer account email used for the Medusa app.",
+          "password": "Used only for sign-in to the Medusa cloud. The password is not stored by the integration.",
+          "environment": "Development is for approved test accounts. Sign-in is sent only to the selected environment."
+        },
+        "description": "Connect your Medusa customer account in the correct environment. Your password is not stored. Water shutoff starts disabled and can be enabled later in the options.",
+        "title": "Connect Medusa Protect"
+      }
+    }
+  },
+  "entity": {
+    "button": {
+      "close_water": {
+        "name": "Shut off water"
+      },
+      "open_water": {
+        "name": "Open water"
+      }
+    },
+    "binary_sensor": {
+      "connectivity": {
+        "name": "Connection"
+      },
+      "leak": {
+        "name": "Leak detected"
+      }
+    },
+    "sensor": {
+      "valve_state": {
+        "name": "Valve state",
+        "state": {
+          "open": "Open",
+          "closed": "Closed",
+          "opening": "Opening",
+          "closing": "Closing"
+        }
+      },
+      "last_seen": {
+        "name": "Last device update"
+      },
+      "today_water_consumption": {
+        "name": "Water consumption today"
+      },
+      "water_temperature": {
+        "name": "Water temperature"
+      },
+      "water_pressure": {
+        "name": "Water pressure"
+      },
+      "last_pressure_test": {
+        "name": "Last pressure test",
+        "state": {
+          "passed": "Passed",
+          "failed": "Failed",
+          "inconclusive": "Inconclusive"
+        }
+      },
+      "last_pressure_test_at": {
+        "name": "Last pressure test time"
+      },
+      "data_freshness": {
+        "name": "Data freshness",
+        "state": {
+          "fresh": "Current",
+          "stale": "Stale",
+          "unknown": "Unknown"
+        }
+      },
+      "close_command_state": {
+        "name": "Last shutoff request",
+        "state": {
+          "idle": "No request",
+          "queued": "Queued",
+          "delivered": "Delivered, unconfirmed",
+          "confirmed": "Confirmed by device",
+          "rejected": "Rejected",
+          "timed-out": "Timed out, unresolved",
+          "unknown": "Outcome unknown",
+          "requesting": "Shutoff requested",
+          "checking": "Checking confirmation",
+          "unconfirmed": "Not confirmed – review required"
+        }
+      },
+      "open_command_state": {
+        "name": "Last opening request",
+        "state": {
+          "idle": "No request",
+          "queued": "Queued",
+          "delivered": "Delivered, unconfirmed",
+          "confirmed": "Confirmed by device",
+          "rejected": "Rejected",
+          "timed-out": "Timed out, unresolved",
+          "unknown": "Outcome unknown",
+          "requesting": "Opening requested",
+          "checking": "Checking confirmation",
+          "unconfirmed": "Not confirmed – review required"
+        }
+      },
+      "total_water_consumption": {
+        "name": "Total water meter"
+      },
+      "last_hour_average_flow": {
+        "name": "Average flow – last completed hour"
+      }
+    },
+    "valve": {
+      "water_valve": {
+        "name": "Water valve"
+      }
+    }
+  },
+  "exceptions": {
+    "close_disabled": {
+      "message": "Water shutoff is not enabled for this device. Select its serial number in the Medusa Protect options."
+    },
+    "close_unconfirmed": {
+      "message": "Water shutoff is not confirmed. Check the shutoff request and actual valve state in the Medusa app or on site. No second command is sent automatically."
+    },
+    "close_failed": {
+      "message": "Water shutoff is currently unavailable or was rejected. Check the connection, data freshness and Medusa app."
+    },
+    "open_disabled": {
+      "message": "Water opening is not enabled for this device. Select its serial number separately in the Medusa Protect options. Your Medusa account must also have permission to open the valve."
+    },
+    "open_unconfirmed": {
+      "message": "Water opening is not confirmed. Check the opening request and actual valve state in the Medusa app or on site. No second command is sent automatically."
+    },
+    "open_failed": {
+      "message": "Water opening is currently unavailable or was rejected. Check the connection, data freshness, valve position and pending requests. An unresolved request must be reviewed first."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "consumption_interval": "Consumption update interval",
+          "scan_interval": "Device update interval",
+          "allowed_close_device_ids": "Allow water shutoff for these devices",
+          "allowed_open_device_ids": "Allow water opening for these devices"
+        },
+        "data_description": {
+          "consumption_interval": "How often daily consumption and the hourly average update. Combined consumption requests run no faster than every 30 minutes; server cooldowns may delay reads.",
+          "scan_interval": "How often device state is refreshed from the Medusa cloud.",
+          "allowed_close_device_ids": "Select only the devices whose water supply Home Assistant may shut off. Check the serial numbers. An empty selection allows no device; newly discovered devices remain disabled. This selection does not allow opening.",
+          "allowed_open_device_ids": "Allows Home Assistant to explicitly open the water supply for each selected device. Check the serial numbers. Off by default; new devices remain disabled. Shutoff permission does not grant opening permission. Only currently readable, online devices with a known valve position and an explicit no-leak state can be selected. Saving does not open a valve."
+        },
+        "description": "Choose update intervals and individual devices for each action. Opening requires its own permission and the corresponding permission on your Medusa account. Saving does not send a command.",
+        "title": "Medusa Protect options"
+      }
+    },
+    "error": {
+      "invalid_close_devices": "Choose only currently readable devices of this account. Reload the integration if the intended device is missing.",
+      "invalid_open_devices": "Choose only currently readable, online devices with a known valve position and an explicit no-leak state in this account."
+    }
+  },
+  "selector": {
+    "environment": {
+      "options": {
+        "development": "Development (test environment)",
+        "production": "Production (real customer account)"
+      }
+    }
+  }
+}

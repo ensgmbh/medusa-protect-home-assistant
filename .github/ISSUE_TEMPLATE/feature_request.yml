@@ -1,0 +1,52 @@
+name: Feature request
+description: Suggest a focused improvement to the Medusa Protect Home Assistant integration.
+title: "[Feature]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Describe the user problem before proposing an implementation. Requests must preserve customer isolation, unknown states, separate explicit close/open actions with independent device permissions, and single-send valve commands. No request may bypass current-state checks, session scopes or the shared unresolved-command journal.
+
+  - type: textarea
+    id: use_case
+    attributes:
+      label: User need
+      description: What are you trying to achieve in Home Assistant?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposed_behaviour
+    attributes:
+      label: Proposed behaviour
+      description: Describe the desired result, entities, options, or workflow.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Optional. Explain existing Home Assistant features or workarounds you considered.
+
+  - type: textarea
+    id: safety_privacy
+    attributes:
+      label: Safety and privacy impact
+      description: Explain whether this affects valve control, alarms, authentication, diagnostics, cloud requests, or customer data. Write "None known" if it does not.
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched existing issues and documentation for this request.
+          required: true
+        - label: This request uses only the documented customer-facing Medusa API.
+          required: true
+        - label: This request does not add automatic valve opening or automatic retries of valve commands.
+          required: true
+        - label: I did not include credentials, tokens, customer data, device identifiers, locations, or private usage information.
+          required: true

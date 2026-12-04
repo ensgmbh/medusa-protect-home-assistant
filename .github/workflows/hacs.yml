@@ -1,0 +1,20 @@
+name: HACS validation
+
+on:
+  pull_request:
+  push:
+  schedule:
+    - cron: "23 3 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  validate:
+    name: Validate HACS repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: HACS validation
+        uses: hacs/action@main
+        with:
+          category: integration
