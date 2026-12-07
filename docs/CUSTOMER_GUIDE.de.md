@@ -232,6 +232,22 @@ Aktionen benötigen weiterhin alle normalen Voraussetzungen.
 
 ## Fehlerbehebung
 
+### Automatische Wiederverbindung
+
+Die Integration erneuert ihre Medusa-Anmeldung automatisch. Unterstützt der
+Medusa-Dienst die sichere Wiederherstellung, werden vorübergehende
+Verbindungsfehler mit zunehmenden Wartezeiten erneut geprüft, auch nach einem
+Home-Assistant-Neustart. Behalten Sie den vorhandenen Eintrag und seine privaten
+Speicherdateien. Nicht verfügbare Werte während einer Störung bestätigen keinen
+aktuellen Geräte- oder Ventilzustand.
+
+Dabei wird kein Ventilbefehl wiederholt und kein Passwort gespeichert. Ein
+ausdrücklich widerrufener Zugang, abgelaufene Zugangsdaten oder ein überschrittenes
+Wiederherstellungsfenster benötigen weiterhin eine erneute Anmeldung. Bei einem
+älteren Medusa-Dienst gilt dies auch für einen unklaren Ausgang der Erneuerung:
+Ein möglicherweise bereits verbrauchter Anmeldeschlüssel wird nicht blind erneut
+verwendet.
+
 | Beobachtung | Nächster Schritt |
 | --- | --- |
 | Medusa Protect fehlt unter Integration hinzufügen | Installationspfad prüfen, Home Assistant neu starten und Browserseite neu laden |

@@ -63,6 +63,65 @@ class FakeCoordinator:
 class DiagnosticsPrivacyTests(unittest.IsolatedAsyncioTestCase):
     """Ensure support diagnostics never reveal identity or water usage."""
 
+    async def test_refresh_diagnostics_export_only_bounded_operational_metadata(self):
+        coordinator = FakeCoordinator(None, last_update_success=False)
+        coordinator.client = types.SimpleNamespace(
+            refresh_diagnostics={
+                "state": "retry_pending",
+                "reason": "server_error",
+                "http_status": 503,
+                "retry_after": 120,
+                "refresh_token": "secret-refresh",
+                "idempotency_key": "secret-key",
+                "pending_refresh": {"customer": "private-account"},
+            }
+        )
+        entry = types.SimpleNamespace(
+            data={},
+            options={},
+            runtime_data=types.SimpleNamespace(coordinator=coordinator),
+        )
+        result = await diagnostics_module.async_get_config_entry_diagnostics(
+            None, entry
+        )
+        self.assertEqual(
+            result["authentication"],
+            {
+                "state": "retry_pending",
+                "reason": "server_error",
+                "http_status": 503,
+                "retry_after": 120,
+            },
+        )
+        for secret in ("secret-refresh", "secret-key", "private-account"):
+            self.assertNotIn(secret, json.dumps(result))
+
+    async def test_refresh_diagnostics_reject_unexpected_types_and_values(self):
+        for raw in (
+            None,
+            "secret-refresh",
+            {
+                "state": "secret-key",
+                "reason": "secret-refresh",
+                "http_status": True,
+                "retry_after": float("inf"),
+            },
+            {"state": {}, "reason": [], "http_status": 700, "retry_after": -1},
+        ):
+            with self.subTest(raw=raw):
+                coordinator = types.SimpleNamespace(
+                    client=types.SimpleNamespace(refresh_diagnostics=raw)
+                )
+                self.assertEqual(
+                    diagnostics_module._refresh_diagnostics(coordinator),
+                    {
+                        "state": "unknown",
+                        "reason": None,
+                        "http_status": None,
+                        "retry_after": None,
+                    },
+                )
+
     async def test_redacts_account_and_anonymizes_devices(self) -> None:
         device = models.MedusaDevice(
             device_id="secret-device-id",

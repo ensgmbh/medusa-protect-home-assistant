@@ -218,6 +218,20 @@ normal prerequisites.
 
 ## Troubleshooting
 
+### Automatic reconnection
+
+The integration renews its Medusa session automatically. If the Medusa service
+supports recoverable renewal, temporary communication failures are retried with
+increasing delays, including after a Home Assistant restart. Keep the existing
+integration and its private storage files. During an outage, unavailable values
+are not a current device or valve-state confirmation.
+
+This recovery never replays a valve command and does not store your password.
+An explicitly revoked session, expired credentials or an expired recovery window
+still requires signing in again. With an older Medusa service, an uncertain
+renewal outcome also requires sign-in; the integration cannot safely reuse a
+possibly consumed login token.
+
 | Observation | Next step |
 | --- | --- |
 | Medusa Protect is missing from Add integration | Confirm the installation path, restart Home Assistant and reload the browser page |
