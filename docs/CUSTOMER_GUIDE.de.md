@@ -280,9 +280,10 @@ muss den Kompatibilitätshinweisen der Zielversion folgen: Ältere Versionen
 verstehen möglicherweise neuere Sitzungs- oder Auftragsjournalformate nicht.
 Löschen Sie keine `.storage`-Dateien und spielen Sie kein älteres Journal ein,
 um einen ungeklärten Auftrag freizugeben. Bei einem offenen Auftrag oder unklarer
-Kompatibilität vor der Wiederherstellung Medusa Support kontaktieren. Für die
-erste öffentliche Version 1.0.0 existiert keine frühere öffentliche stabile
-Version als Rücksprungziel.
+Kompatibilität vor der Wiederherstellung Medusa Support kontaktieren. Version
+1.0.0 kann eine ausstehende wiederherstellbare Sitzungserneuerung aus 1.0.1 nicht
+fortsetzen. Lassen Sie die Erneuerung abschließen oder wenden Sie sich vor einem
+Rückstieg an Medusa Support. Behalten Sie die bestehenden privaten Speicherdateien.
 
 ## Daten und Datenschutz
 

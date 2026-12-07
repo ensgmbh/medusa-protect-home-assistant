@@ -262,8 +262,9 @@ Keep the last working package and backup. A downgrade must follow the target
 release's compatibility notes: older versions may not understand a newer session
 or request-journal format. Do not delete `.storage` files or restore an older
 journal to clear an unresolved action. Contact Medusa Support before recovery if
-an action is unresolved or compatibility is unclear. There is no earlier public
-stable release to downgrade to from the initial 1.0.0 release.
+an action is unresolved or compatibility is unclear. Version 1.0.0 cannot resume
+an outstanding recoverable session renewal from 1.0.1. Let renewal finish or
+contact Medusa Support before downgrading; keep the existing private storage.
 
 ## Data and privacy
 
