@@ -35,6 +35,7 @@ from .const import (
 )
 from .coordinator import MedusaDataUpdateCoordinator
 from .models import MedusaTokens
+from .refresh_models import MedusaRefreshAttempt
 from .session_store import (
     CONF_SESSION_STORAGE_VERSION,
     SESSION_STORAGE_VERSION,
@@ -155,18 +156,31 @@ async def async_setup_entry(hass: HomeAssistant, entry: MedusaConfigEntry) -> bo
         else None
     )
     try:
-        tokens = await store.async_load(fallback)
+        session = await store.async_load(fallback)
     except MedusaAuthenticationError:
         raise ConfigEntryAuthFailed("Please sign in to Medusa Protect again") from None
     except MedusaSessionStoreError:
         raise ConfigEntryNotReady("Medusa session storage is unavailable") from None
+
+    pending = session if isinstance(session, MedusaRefreshAttempt) else None
+    tokens = None if pending is not None else session
+    customer_id = entry.data[CONF_CUSTOMER_ID]
+
+    def clear_entry_tokens() -> None:
+        # A pending rotation is owned by the private store, never by delayed
+        # config-entry writes. Old mirrored tokens must not look usable.
+        data = {
+            key: value for key, value in entry.data.items() if key not in _AUTH_KEYS
+        }
+        data[CONF_SESSION_STORAGE_VERSION] = SESSION_STORAGE_VERSION
+        hass.config_entries.async_update_entry(entry, data=data)
 
     async def save_tokens(updated: MedusaTokens | None) -> None:
         data = {
             key: value for key, value in entry.data.items() if key not in _AUTH_KEYS
         }
         if updated is not None:
-            if updated.customer_id != tokens.customer_id:
+            if updated.customer_id != customer_id:
                 raise ConfigEntryAuthFailed("Please sign in to Medusa Protect again")
             data.update(
                 {
@@ -188,8 +202,23 @@ async def async_setup_entry(hass: HomeAssistant, entry: MedusaConfigEntry) -> bo
             data=data,
         )
 
+    async def save_refresh_attempt(attempt: MedusaRefreshAttempt) -> None:
+        if attempt.tokens.customer_id != customer_id:
+            raise ConfigEntryAuthFailed("Please sign in to Medusa Protect again")
+        await store.async_save_refresh_attempt(attempt)
+        clear_entry_tokens()
+
     try:
-        await save_tokens(tokens)
+        if pending is not None:
+            # Do not replace a durable pending rotation with a reauth marker or
+            # resurrect its old token generation during Home Assistant startup.
+            clear_entry_tokens()
+        else:
+            await save_tokens(tokens)
+    except MedusaAuthenticationError:
+        # A concurrent reauthentication can supersede this startup generation.
+        # Reload the authoritative store instead of discarding the new session.
+        raise ConfigEntryNotReady("Medusa session changed during setup") from None
     except MedusaSessionStoreError:
         raise ConfigEntryNotReady("Medusa session storage is unavailable") from None
 
@@ -199,6 +228,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: MedusaConfigEntry) -> bo
         device_id=entry.data[CONF_DEVICE_ID],
         tokens=tokens,
         token_callback=save_tokens,
+        pending_refresh=pending,
+        refresh_attempt_callback=save_refresh_attempt,
     )
     scan_interval = int(entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL))
     coordinator = MedusaDataUpdateCoordinator(
@@ -265,13 +296,16 @@ async def async_remove_entry(hass: HomeAssistant, entry: MedusaConfigEntry) -> N
                 if CONF_SESSION_STORAGE_VERSION not in entry.data
                 else None
             )
-            tokens = await store.async_load(fallback)
+            session = await store.async_load(fallback)
+            pending = session if isinstance(session, MedusaRefreshAttempt) else None
             client = MedusaApiClient(
                 async_get_clientsession(hass),
                 base_url=API_ENVIRONMENTS[entry.data[CONF_ENVIRONMENT]],
                 device_id=entry.data[CONF_DEVICE_ID],
-                tokens=tokens,
+                tokens=None if pending is not None else session,
                 token_callback=store.async_save,
+                pending_refresh=pending,
+                refresh_attempt_callback=store.async_save_refresh_attempt,
             )
         await client.async_revoke_session()
     except Exception:

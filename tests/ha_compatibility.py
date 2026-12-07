@@ -12,8 +12,10 @@ import asyncio
 import json
 import logging
 import shutil
+import time
 from contextlib import ExitStack
 from copy import deepcopy
+from dataclasses import replace
 from datetime import datetime, timezone
 from importlib.metadata import version
 from pathlib import Path
@@ -121,7 +123,7 @@ async def exercise(config_dir: str) -> dict:
                 MedusaRateLimitError,
             )
 
-            async def transport(_client, method: str, path: str, **_kwargs):
+            async def transport(method: str, path: str, **_kwargs):
                 calls.append((method, path))
                 if (method, path) == ("POST", "/auth/home-assistant/login"):
                     return {
@@ -130,6 +132,35 @@ async def exercise(config_dir: str) -> dict:
                         "token_type": "Bearer",
                         "access_token_expires_in": 3600,
                         "refresh_token_expires_in": 86400,
+                        "session_id": "session-compatibility",
+                        "customer": {"id": CUSTOMER},
+                        "scopes": SCOPES,
+                    }
+                if (method, path) == (
+                    "GET",
+                    "/auth/home-assistant/refresh-capabilities",
+                ):
+                    return {
+                        "protocol": "medusa-ha-refresh-v1",
+                        "enabled": True,
+                        "recovery_window_seconds": 86400,
+                    }
+                if (method, path) == (
+                    "POST",
+                    "/auth/home-assistant/refresh/recoverable",
+                ):
+                    assert _kwargs["headers"]["Idempotency-Key"]
+                    assert _kwargs["json"] == {"refresh_token": "refresh-test"}
+                    now = int(time.time())
+                    return {
+                        "protocol": "medusa-ha-refresh-v1",
+                        "access_token": "access-rotated",
+                        "refresh_token": "refresh-rotated",
+                        "token_type": "Bearer",
+                        "access_token_expires_in": 900,
+                        "refresh_token_expires_in": 86400,
+                        "access_token_expires_at": now + 900,
+                        "refresh_token_expires_at": now + 86400,
                         "session_id": "session-compatibility",
                         "customer": {"id": CUSTOMER},
                         "scopes": SCOPES,
@@ -148,7 +179,42 @@ async def exercise(config_dir: str) -> dict:
                     raise MedusaRateLimitError("Synthetic quota", retry_after=3600)
                 raise AssertionError(f"Unexpected API operation: {method} {path}")
 
-            stack.enter_context(patch.object(MedusaApiClient, "_request", transport))
+            class Response:
+                status = 200
+                headers = {}
+
+                def __init__(self, method, url, kwargs):
+                    assert url.startswith("https://api.medusa-protect.com/v1/")
+                    self.method = method
+                    self.path = url.removeprefix("https://api.medusa-protect.com/v1")
+                    self.kwargs = kwargs
+
+                async def __aenter__(self):
+                    self.payload = await transport(
+                        self.method, self.path, **self.kwargs
+                    )
+                    return self
+
+                async def text(self):
+                    return json.dumps(self.payload)
+
+                async def __aexit__(self, *_args):
+                    pass
+
+            class Session:
+                def request(self, method, url, **kwargs):
+                    return Response(method, url, kwargs)
+
+            original_client_init = MedusaApiClient.__init__
+
+            def synthetic_client_init(client, _session, **kwargs):
+                # Replace only HTTP transport. Real auth/refresh logic and the
+                # real Home Assistant Store/coordinator remain under test.
+                original_client_init(client, Session(), **kwargs)
+
+            stack.enter_context(
+                patch.object(MedusaApiClient, "__init__", synthetic_client_init)
+            )
             form = await hass.config_entries.flow.async_init(
                 DOMAIN, context={"source": "user"}
             )
@@ -229,11 +295,45 @@ async def exercise(config_dir: str) -> dict:
                 path for _, path in calls if path.endswith("/consumption")
             ]
             assert len(consumption_calls) == 1, consumption_calls
+
+            from custom_components.medusa_protect.refresh_models import (
+                MedusaRefreshAttempt,
+            )
+
+            current_client = entry.runtime_data.client
+            old_tokens = current_client.tokens
+            started = time.time()
+            pending = MedusaRefreshAttempt(
+                tokens=replace(old_tokens, access_token_expires_at=0),
+                idempotency_key="11111111-1111-4111-8111-111111111111",
+                started_at=started,
+                recovery_expires_at=min(
+                    started + 86400, old_tokens.refresh_token_expires_at
+                ),
+            )
+            await current_client._refresh_attempt_callback(pending)
+            assert "access_token" not in entry.data
+            assert await hass.config_entries.async_reload(entry.entry_id)
+            await hass.async_block_till_done()
+            assert entry.state is ConfigEntryState.LOADED, entry.state
+            assert entry.runtime_data.client.tokens.access_token == "access-rotated"
+            assert entry.runtime_data.client.refresh_diagnostics["state"] == "idle"
+            assert state("water_pressure") == "4.25"
+            assert {
+                item.unique_id: item.entity_id
+                for item in er.async_entries_for_config_entry(registry, entry.entry_id)
+            } == identities
+            assert sum(path.endswith("/refresh/recoverable") for _, path in calls) == 1
             assert await hass.config_entries.async_unload(entry.entry_id)
             await hass.async_block_till_done()
             assert entry.state is ConfigEntryState.NOT_LOADED
             assert all(
-                method == "GET" or path == "/auth/home-assistant/login"
+                method == "GET"
+                or path
+                in {
+                    "/auth/home-assistant/login",
+                    "/auth/home-assistant/refresh/recoverable",
+                }
                 for method, path in calls
             ), "Setup or reload must never submit a valve command"
             assert external_http.await_count == 0
@@ -244,6 +344,7 @@ async def exercise(config_dir: str) -> dict:
                 "setup_entities": "passed",
                 "options_reload": "passed",
                 "persisted_consumption_cooldown": "passed",
+                "persisted_session_recovery": "passed",
                 "unload": "passed",
                 "entity_registry_entries": len(registered),
                 "physical_commands": 0,

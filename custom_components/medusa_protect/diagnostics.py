@@ -37,6 +37,48 @@ TO_REDACT = {
     CONF_CUSTOMER_ID,
 }
 
+_REFRESH_REASONS = frozenset(
+    {
+        "capability_unavailable",
+        "capability_invalid",
+        "connection_not_sent",
+        "tls_error",
+        "transport_error",
+        "server_error",
+        "rate_limited",
+        "unexpected_http_status",
+        "authentication_required",
+        "invalid_token_response",
+        "invalid_rotation",
+        "recovery_expired",
+        "storage_unavailable",
+        "access_expired",
+    }
+)
+
+
+def _refresh_diagnostics(coordinator: Any) -> dict[str, Any]:
+    """Export only bounded state metadata, never a pending rotation or tokens."""
+
+    client = getattr(coordinator, "client", None)
+    raw = getattr(client, "refresh_diagnostics", None)
+    raw = raw if isinstance(raw, dict) else {}
+    state, reason = raw.get("state"), raw.get("reason")
+    status, retry = raw.get("http_status"), raw.get("retry_after")
+    return {
+        "state": (
+            state
+            if type(state) is str
+            and state in {"idle", "retry_pending", "reauth_required"}
+            else "unknown"
+        ),
+        "reason": (
+            reason if type(reason) is str and reason in _REFRESH_REASONS else None
+        ),
+        "http_status": status if type(status) is int and 100 <= status <= 599 else None,
+        "retry_after": retry if type(retry) is int and 0 <= retry <= 86400 else None,
+    }
+
 
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: Any
@@ -57,6 +99,7 @@ async def async_get_config_entry_diagnostics(
                 else None
             ),
         },
+        "authentication": _refresh_diagnostics(coordinator),
         "devices": _anonymized_devices(data),
     }
 

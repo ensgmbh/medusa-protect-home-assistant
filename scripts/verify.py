@@ -380,6 +380,7 @@ def check_api_boundaries() -> None:
         if node.args[1].value not in {
             "/auth/home-assistant/login",
             "/auth/home-assistant/refresh",
+            "/auth/home-assistant/refresh/recoverable",
             "/auth/home-assistant/revoke",
         }:
             raise VerificationError(

@@ -11,10 +11,11 @@ import traceback
 import types
 import unittest
 from collections import deque
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 from zoneinfo import ZoneInfo
 
 INTEGRATION_PATH = Path(__file__).parents[1] / "custom_components" / "medusa_protect"
@@ -28,7 +29,28 @@ aiohttp = types.ModuleType("aiohttp")
 aiohttp.ClientError = StubClientError
 aiohttp.ClientResponse = object
 aiohttp.ClientSession = object
-sys.modules.setdefault("aiohttp", aiohttp)
+aiohttp = sys.modules.setdefault("aiohttp", aiohttp)
+
+
+class StubClientTimeout:
+    def __init__(self, **kwargs):
+        self.__dict__.update(kwargs)
+
+
+if not hasattr(aiohttp, "ClientTimeout"):
+    aiohttp.ClientTimeout = StubClientTimeout
+if not hasattr(aiohttp, "ClientConnectorError"):
+    aiohttp.ClientConnectorError = type(
+        "ClientConnectorError", (aiohttp.ClientError,), {}
+    )
+if not hasattr(aiohttp, "ConnectionTimeoutError"):
+    aiohttp.ConnectionTimeoutError = type(
+        "ConnectionTimeoutError", (aiohttp.ClientError, TimeoutError), {}
+    )
+if not hasattr(aiohttp, "ClientConnectorCertificateError"):
+    aiohttp.ClientConnectorCertificateError = type(
+        "ClientConnectorCertificateError", (aiohttp.ClientConnectorError,), {}
+    )
 
 custom_components = sys.modules.setdefault(
     "custom_components", types.ModuleType("custom_components")
@@ -1836,6 +1858,661 @@ class HttpFailureTests(unittest.IsolatedAsyncioTestCase):
             api.MedusaApiClient._retry_after(
                 FakeResponse(429, headers={"Retry-After": "not-a-date"})
             )
+        )
+
+
+def capability_response(**updates):
+    payload = {
+        "protocol": "medusa-ha-refresh-v1",
+        "enabled": True,
+        "recovery_window_seconds": 86400,
+    }
+    payload.update(updates)
+    return FakeResponse(200, json.dumps(payload))
+
+
+def recovery_payload(**updates):
+    payload = token_payload(
+        protocol="medusa-ha-refresh-v1",
+        access_token_expires_at=int(time.time()) + 900,
+        refresh_token_expires_at=int(time.time()) + 2592000,
+    )
+    payload.update(updates)
+    return payload
+
+
+def recovery_response(**updates):
+    return FakeResponse(200, json.dumps(recovery_payload(**updates)))
+
+
+def pending_attempt(**updates):
+    now = time.time()
+    fields = {
+        "tokens": expired_tokens(),
+        "idempotency_key": "11111111-1111-4111-8111-111111111111",
+        "started_at": now - 1,
+        "recovery_expires_at": now + 86399,
+    }
+    fields.update(updates)
+    return api.MedusaRefreshAttempt(**fields)
+
+
+@contextmanager
+def after_refresh_backoff(seconds=301):
+    wall = time.time() + seconds
+    monotonic = time.monotonic() + seconds
+    with (
+        patch.object(api.time, "time", return_value=wall),
+        patch.object(api.time, "monotonic", return_value=monotonic),
+    ):
+        yield
+
+
+class FailingReadResponse(FakeResponse):
+    async def text(self):
+        raise TimeoutError("secret-echo")
+
+
+class ConnectorFailureResponse(FakeResponse):
+    def __init__(self, error):
+        super().__init__(200)
+        self.error = error
+
+    async def __aenter__(self):
+        raise self.error
+
+
+class RefreshRecoveryTests(unittest.IsolatedAsyncioTestCase):
+    """Recover exactly one durable transaction, without replaying valve commands."""
+
+    def client(self, session, **kwargs):
+        kwargs.setdefault("tokens", expired_tokens())
+        kwargs.setdefault("token_callback", AsyncMock())
+        kwargs.setdefault("refresh_attempt_callback", AsyncMock())
+        return api.MedusaApiClient(session, device_id="ha-installation-1", **kwargs)
+
+    async def test_capability_failure_never_falls_back_to_legacy_post(self):
+        for response in (
+            FakeResponse(503),
+            FakeResponse(429, headers={"Retry-After": "45"}),
+            FailingReadResponse(200),
+            FakeResponse(401),
+        ):
+            with self.subTest(status=response.status):
+                session = FakeSession(response)
+                client = self.client(session)
+                previous = client.tokens
+                with self.assertRaises(api.MedusaConnectionError):
+                    await client.async_refresh_tokens()
+                self.assertIs(client.tokens, previous)
+                self.assertIsNone(client._pending_refresh)
+                with self.assertRaises(api.MedusaConnectionError):
+                    await client.async_refresh_tokens()
+                self.assertEqual(len(session.calls), 1)
+                self.assertEqual(session.calls[0]["method"], "GET")
+                self.assertNotIn("Authorization", session.calls[0]["headers"])
+                self.assertEqual(
+                    client.refresh_diagnostics["reason"], "capability_unavailable"
+                )
+
+    async def test_only_explicit_capability_absence_uses_legacy(self):
+        for response in (FakeResponse(404), capability_response(enabled=False)):
+            session = FakeSession(response, token_response())
+            persist = AsyncMock()
+            client = self.client(session, refresh_attempt_callback=persist)
+            result = await client.async_refresh_tokens()
+            self.assertEqual(result.access_token, "access-new")
+            self.assertTrue(session.calls[1]["url"].endswith("/refresh"))
+            self.assertNotIn("Idempotency-Key", session.calls[1]["headers"])
+            persist.assert_not_called()
+
+    async def test_malformed_capability_is_not_downgraded(self):
+        for updates in (
+            {"enabled": 1},
+            {"protocol": "other"},
+            {"recovery_window_seconds": 86401},
+            {"recovery_window_seconds": True},
+            {"recovery_window_seconds": None},
+        ):
+            with self.subTest(updates=updates):
+                session = FakeSession(capability_response(**updates))
+                client = self.client(session)
+                with self.assertRaises(api.MedusaConnectionError):
+                    await client.async_refresh_tokens()
+                self.assertEqual(len(session.calls), 1)
+                self.assertEqual(
+                    client.refresh_diagnostics["reason"], "capability_invalid"
+                )
+
+    async def test_pending_is_durable_before_post_and_pair_is_committed(self):
+        persisted = []
+        committed = []
+
+        class CheckResponse(FakeResponse):
+            async def __aenter__(inner):
+                self.assertEqual(len(persisted), 1)
+                self.assertIsNone(client.tokens)
+                self.assertEqual(committed, [])
+                return inner
+
+        async def persist(attempt):
+            persisted.append(attempt)
+
+        async def commit(tokens):
+            committed.append(tokens)
+
+        payload = recovery_payload()
+        session = FakeSession(
+            capability_response(), CheckResponse(200, json.dumps(payload))
+        )
+        client = self.client(
+            session, token_callback=commit, refresh_attempt_callback=persist
+        )
+        result = await client.async_refresh_tokens()
+        self.assertEqual(committed, [result])
+        self.assertEqual(
+            result.access_token_expires_at, payload["access_token_expires_at"]
+        )
+        self.assertIsNone(client._pending_refresh)
+        call = session.calls[1]
+        self.assertTrue(call["url"].endswith("/refresh/recoverable"))
+        self.assertEqual(
+            call["headers"]["Idempotency-Key"], persisted[0].idempotency_key
+        )
+        self.assertEqual(call["json"], {"refresh_token": "refresh-old"})
+        self.assertFalse(call["allow_redirects"])
+        self.assertLess(call["timeout"].connect, client._request_timeout)
+        self.assertEqual(client.refresh_diagnostics["state"], "idle")
+
+    async def test_lost_response_reuses_exact_key_after_backoff(self):
+        session = FakeSession(
+            capability_response(), FailingReadResponse(200), recovery_response()
+        )
+        persist = AsyncMock()
+        commit = AsyncMock()
+        client = self.client(
+            session, token_callback=commit, refresh_attempt_callback=persist
+        )
+        with self.assertRaises(api.MedusaConnectionError) as raised:
+            await client.async_refresh_tokens()
+        self.assertNotIn(
+            "secret-echo", "".join(traceback.format_exception(raised.exception))
+        )
+        self.assertIsNone(client.tokens)
+        self.assertIsNotNone(client._pending_refresh)
+        commit.assert_not_called()
+        for _ in range(3):
+            with self.assertRaises(api.MedusaConnectionError):
+                await client.async_refresh_tokens()
+        self.assertEqual(len(session.calls), 2)
+        with after_refresh_backoff():
+            result = await client.async_refresh_tokens()
+        self.assertEqual(result.access_token, "access-new")
+        self.assertEqual(session.calls[1]["json"], session.calls[2]["json"])
+        self.assertEqual(session.calls[1]["headers"], session.calls[2]["headers"])
+        self.assertEqual(persist.await_count, 2)
+        self.assertEqual(
+            persist.await_args_list[0].args[0].idempotency_key,
+            persist.await_args_list[1].args[0].idempotency_key,
+        )
+        commit.assert_awaited_once()
+
+    async def test_restart_pending_takes_priority_over_capability_or_active_tokens(
+        self,
+    ):
+        attempt = pending_attempt()
+        session = FakeSession(recovery_response())
+        persist = AsyncMock()
+        client = self.client(
+            session,
+            tokens=active_tokens(),
+            pending_refresh=attempt,
+            refresh_attempt_callback=persist,
+        )
+        self.assertIsNone(client.tokens)
+        await client.async_refresh_tokens()
+        self.assertEqual(len(session.calls), 1)
+        self.assertTrue(session.calls[0]["url"].endswith("/refresh/recoverable"))
+        self.assertEqual(
+            session.calls[0]["headers"]["Idempotency-Key"], attempt.idempotency_key
+        )
+        persist.assert_not_called()
+
+    async def test_recoverable_server_rate_and_corrupt_response_keep_pending(self):
+        cases = (
+            (FakeResponse(503), "server_error"),
+            (FakeResponse(429, headers={"Retry-After": "80"}), "rate_limited"),
+            (FakeResponse(404), "unexpected_http_status"),
+            (FakeResponse(200, "not-json"), "invalid_token_response"),
+            (recovery_response(protocol="other"), "invalid_token_response"),
+            (
+                recovery_response(customer={"id": "another-customer"}),
+                "invalid_rotation",
+            ),
+            (recovery_response(session_id="another-session"), "invalid_rotation"),
+            (recovery_response(refresh_token="refresh-old"), "invalid_rotation"),
+        )
+        for response, reason in cases:
+            with self.subTest(reason=reason, status=response.status):
+                attempt = pending_attempt()
+                commit = AsyncMock()
+                session = FakeSession(response)
+                client = self.client(
+                    session, pending_refresh=attempt, token_callback=commit
+                )
+                with self.assertRaises(api.MedusaConnectionError):
+                    await client.async_refresh_tokens()
+                self.assertEqual(
+                    client._pending_refresh.idempotency_key, attempt.idempotency_key
+                )
+                self.assertEqual(client._pending_refresh.tokens, attempt.tokens)
+                self.assertIsNone(client.tokens)
+                commit.assert_not_called()
+                self.assertEqual(client.refresh_diagnostics["reason"], reason)
+                if response.status == 429:
+                    self.assertGreaterEqual(
+                        client.refresh_diagnostics["retry_after"], 79
+                    )
+                self.assertEqual(len(session.calls), 1)
+
+    async def test_rejected_recovery_requires_durable_reauthentication(self):
+        for status in (401, 403):
+            commit = AsyncMock()
+            session = FakeSession(FakeResponse(status, '{"message":"secret-echo"}'))
+            client = self.client(
+                session, pending_refresh=pending_attempt(), token_callback=commit
+            )
+            with self.assertRaises(api.MedusaAuthenticationError):
+                await client.async_refresh_tokens()
+            commit.assert_awaited_once_with(None)
+            self.assertIsNone(client._pending_refresh)
+            self.assertEqual(client.refresh_diagnostics["state"], "reauth_required")
+            self.assertEqual(client.refresh_diagnostics["http_status"], status)
+            self.assertEqual(len(session.calls), 1)
+
+    async def test_expired_or_extended_pending_never_sends(self):
+        now = time.time()
+        for attempt in (
+            pending_attempt(started_at=now - 3, recovery_expires_at=now - 1),
+            pending_attempt(started_at=now - 1, recovery_expires_at=now + 86401),
+            pending_attempt(idempotency_key="not-a-uuid"),
+            pending_attempt(
+                recovery_expires_at=now + 100,
+                tokens=replace(expired_tokens(), refresh_token_expires_at=now + 50),
+            ),
+        ):
+            commit = AsyncMock()
+            session = FakeSession()
+            client = self.client(
+                session, pending_refresh=attempt, token_callback=commit
+            )
+            with self.assertRaises(api.MedusaAuthenticationError):
+                await client.async_refresh_tokens()
+            self.assertEqual(session.calls, [])
+            commit.assert_awaited_once_with(None)
+
+    async def test_cancelled_refresh_retains_durable_attempt(self):
+        entered, release = asyncio.Event(), asyncio.Event()
+        response = DelayedResponse(
+            200, json.dumps(recovery_payload()), entered=entered, release=release
+        )
+        session = FakeSession(capability_response(), response)
+        commit = AsyncMock()
+        client = self.client(session, token_callback=commit)
+        task = asyncio.create_task(client.async_refresh_tokens())
+        await entered.wait()
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+        attempt = client._pending_refresh
+        self.assertIsNotNone(attempt)
+        self.assertIsNone(client.tokens)
+        commit.assert_not_called()
+        restarted_session = FakeSession(recovery_response())
+        restarted = self.client(restarted_session, pending_refresh=attempt)
+        with self.assertRaises(api.MedusaConnectionError):
+            await restarted.async_refresh_tokens()
+        self.assertEqual(restarted_session.calls, [])
+        with after_refresh_backoff():
+            await restarted.async_refresh_tokens()
+        self.assertEqual(
+            session.calls[1]["headers"], restarted_session.calls[0]["headers"]
+        )
+
+    async def test_retry_after_survives_restart_without_a_new_key_or_early_request(
+        self,
+    ):
+        persisted = []
+
+        async def persist(attempt):
+            persisted.append(attempt)
+
+        first_session = FakeSession(
+            capability_response(), FakeResponse(429, headers={"Retry-After": "300"})
+        )
+        first = self.client(first_session, refresh_attempt_callback=persist)
+        with self.assertRaises(api.MedusaConnectionError):
+            await first.async_refresh_tokens()
+        attempt = persisted[-1]
+        self.assertGreaterEqual(attempt.retry_not_before, time.time() + 299)
+        second_session = FakeSession(recovery_response())
+        second = self.client(second_session, pending_refresh=attempt)
+        with self.assertRaises(api.MedusaConnectionError):
+            await second.async_refresh_tokens()
+        self.assertEqual(second_session.calls, [])
+        with after_refresh_backoff(301):
+            await second.async_refresh_tokens()
+        self.assertEqual(
+            first_session.calls[1]["headers"], second_session.calls[0]["headers"]
+        )
+        self.assertEqual(
+            first_session.calls[1]["json"], second_session.calls[0]["json"]
+        )
+
+    async def test_failed_cooldown_write_blocks_http_until_persisted(self):
+        persist = AsyncMock(side_effect=[OSError("secret-echo"), None])
+        first_attempt = pending_attempt()
+        session = FakeSession(
+            FakeResponse(429, headers={"Retry-After": "90"}), recovery_response()
+        )
+        client = self.client(
+            session, pending_refresh=first_attempt, refresh_attempt_callback=persist
+        )
+        with self.assertRaises(api.MedusaConnectionError):
+            await client.async_refresh_tokens()
+        updated = client._pending_refresh
+        self.assertGreater(updated.retry_not_before, time.time())
+        with self.assertRaises(api.MedusaConnectionError):
+            await client.async_refresh_tokens()
+        self.assertEqual(len(session.calls), 1)
+        self.assertEqual(persist.await_args_list[0].args, (updated,))
+        self.assertEqual(persist.await_args_list[1].args, (updated,))
+        with after_refresh_backoff():
+            await client.async_refresh_tokens()
+        self.assertEqual(session.calls[0]["headers"], session.calls[1]["headers"])
+
+    async def test_unconfirmed_local_commit_is_recoverable_without_tombstone(self):
+        response = recovery_payload()
+        commit = AsyncMock(side_effect=[OSError("secret-echo"), None])
+        attempt = pending_attempt()
+        session = FakeSession(
+            FakeResponse(200, json.dumps(response)),
+        )
+        client = self.client(session, pending_refresh=attempt, token_callback=commit)
+        with self.assertRaises(api.MedusaConnectionError):
+            await client.async_refresh_tokens()
+        self.assertIs(client._pending_refresh, attempt)
+        self.assertIsNone(client.tokens)
+        self.assertEqual(client.refresh_diagnostics["reason"], "storage_unavailable")
+        client._refresh_retry_at = 0
+        await client.async_refresh_tokens()
+        self.assertEqual(commit.await_args_list[0].args, commit.await_args_list[1].args)
+        self.assertTrue(
+            all(call.args[0] is not None for call in commit.await_args_list)
+        )
+        self.assertEqual(len(session.calls), 1)
+
+    async def test_old_inflight_read_during_pending_recovery_is_temporary_not_reauth(
+        self,
+    ):
+        entered, release = asyncio.Event(), asyncio.Event()
+        session = FakeSession(
+            DelayedResponse(
+                200,
+                '{"id":"device-1","is_offline":false}',
+                entered=entered,
+                release=release,
+            ),
+            capability_response(),
+            FailingReadResponse(200),
+        )
+        client = self.client(session, tokens=active_tokens())
+        reading = asyncio.create_task(client.async_get_device("device-1"))
+        await entered.wait()
+        client._tokens = replace(client.tokens, access_token_expires_at=0)
+        with self.assertRaises(api.MedusaConnectionError):
+            await client.async_refresh_tokens()
+        release.set()
+        with self.assertRaises(api.MedusaConnectionError):
+            await reading
+        self.assertIsNotNone(client._pending_refresh)
+        self.assertEqual(client.refresh_diagnostics["state"], "retry_pending")
+        self.assertEqual(len(session.calls), 3)
+
+    async def test_pending_write_failure_never_dispatches_until_verified(self):
+        persist = AsyncMock(side_effect=[OSError("secret-echo"), None])
+        session = FakeSession(capability_response(), recovery_response())
+        client = self.client(session, refresh_attempt_callback=persist)
+        with self.assertRaises(api.MedusaConnectionError):
+            await client.async_refresh_tokens()
+        self.assertEqual(len(session.calls), 1)
+        attempt = client._pending_refresh
+        client._refresh_retry_at = 0
+        await client.async_refresh_tokens()
+        self.assertEqual(persist.await_args_list[0].args, (attempt,))
+        self.assertEqual(persist.await_args_list[1].args, (attempt,))
+        self.assertEqual(len(session.calls), 2)
+
+    async def test_parallel_callers_share_one_rotation(self):
+        entered, release = asyncio.Event(), asyncio.Event()
+        session = FakeSession(
+            capability_response(),
+            DelayedResponse(
+                200, json.dumps(recovery_payload()), entered=entered, release=release
+            ),
+        )
+        client = self.client(session)
+        first = asyncio.create_task(client.async_refresh_tokens())
+        await entered.wait()
+        second = asyncio.create_task(client.async_refresh_tokens())
+        await asyncio.sleep(0)
+        release.set()
+        a, b = await asyncio.gather(first, second)
+        self.assertEqual(a, b)
+        self.assertEqual(len(session.calls), 2)
+
+    async def test_expired_access_replay_is_committed_without_extension_then_rotated_once(
+        self,
+    ):
+        expiry = int(time.time()) - 100
+        first = recovery_payload(
+            access_token_expires_at=expiry, access_token_expires_in=0
+        )
+        second = recovery_payload(
+            access_token="access-next", refresh_token="refresh-next"
+        )
+        session = FakeSession(
+            FakeResponse(200, json.dumps(first)),
+            FakeResponse(200, json.dumps(second)),
+            FakeResponse(200, "[]"),
+        )
+        commit = AsyncMock()
+        persist = AsyncMock()
+        client = self.client(
+            session,
+            pending_refresh=pending_attempt(),
+            token_callback=commit,
+            refresh_attempt_callback=persist,
+        )
+        self.assertEqual(await client.async_get_devices(), [])
+        self.assertEqual(
+            commit.await_args_list[0].args[0].access_token_expires_at, expiry
+        )
+        self.assertEqual(commit.await_args_list[1].args[0].access_token, "access-next")
+        self.assertEqual(session.calls[0]["json"], {"refresh_token": "refresh-old"})
+        self.assertEqual(session.calls[1]["json"], {"refresh_token": "refresh-new"})
+        self.assertNotEqual(
+            session.calls[0]["headers"]["Idempotency-Key"],
+            session.calls[1]["headers"]["Idempotency-Key"],
+        )
+        self.assertEqual(
+            session.calls[2]["headers"]["Authorization"], "Bearer access-next"
+        )
+        persist.assert_awaited_once()
+
+    async def test_two_expired_responses_never_loop_or_send_customer_request(self):
+        expiry = int(time.time()) - 100
+        session = FakeSession(
+            recovery_response(access_token_expires_at=expiry),
+            recovery_response(
+                access_token="access-next",
+                refresh_token="refresh-next",
+                access_token_expires_at=expiry,
+            ),
+        )
+        client = self.client(session, pending_refresh=pending_attempt())
+        with self.assertRaises(api.MedusaConnectionError):
+            await client.async_get_devices()
+        self.assertEqual(len(session.calls), 2)
+        self.assertTrue(
+            all(call["url"].endswith("/refresh/recoverable") for call in session.calls)
+        )
+        self.assertEqual(client.tokens.access_token_expires_at, expiry)
+        self.assertEqual(client.refresh_diagnostics["reason"], "access_expired")
+
+    async def test_close_after_recovery_is_sent_once_and_401_never_replayed(self):
+        session = FakeSession(recovery_response(), FakeResponse(401))
+        client = self.client(session, pending_refresh=pending_attempt())
+        with self.assertRaises(api.MedusaCommandOutcomeUnknownError):
+            await client.async_close_valve(
+                "22222222-2222-4222-8222-222222222222",
+                idempotency_key="33333333-3333-4333-8333-333333333333",
+            )
+        self.assertEqual(len(session.calls), 2)
+        self.assertEqual(
+            sum(call["url"].endswith("/valve/close") for call in session.calls), 1
+        )
+
+    async def test_pending_failure_during_close_never_sends_valve_post(self):
+        session = FakeSession(FailingReadResponse(200))
+        client = self.client(session, pending_refresh=pending_attempt())
+        with self.assertRaises(api.MedusaCommandOutcomeUnknownError):
+            await client.async_close_valve(
+                "22222222-2222-4222-8222-222222222222",
+                idempotency_key="33333333-3333-4333-8333-333333333333",
+            )
+        self.assertEqual(len(session.calls), 1)
+        self.assertTrue(session.calls[0]["url"].endswith("/refresh/recoverable"))
+
+    async def test_legacy_only_proven_unsent_errors_restore_credentials(self):
+        key = types.SimpleNamespace(host="core.example.test", port=443, ssl=True)
+        errors = (
+            aiohttp.ClientConnectorError(key, OSError("secret-echo")),
+            aiohttp.ConnectionTimeoutError("secret-echo"),
+        )
+        for error in errors:
+            session = FakeSession(ConnectorFailureResponse(error), token_response())
+            commit = AsyncMock()
+            previous = expired_tokens()
+            client = api.MedusaApiClient(
+                session,
+                device_id="ha-installation-1",
+                tokens=previous,
+                token_callback=commit,
+            )
+            with self.assertRaises(api.MedusaConnectionError):
+                await client.async_refresh_tokens()
+            self.assertIs(client.tokens, previous)
+            self.assertEqual(
+                [call.args[0] for call in commit.await_args_list], [None, previous]
+            )
+            with self.assertRaises(api.MedusaConnectionError):
+                await client.async_refresh_tokens()
+            self.assertEqual(len(session.calls), 1)
+            client._refresh_retry_at = 0
+            await client.async_refresh_tokens()
+            self.assertEqual(client.tokens.access_token, "access-new")
+
+    async def test_legacy_tls_failure_is_not_classified_as_retryable_connector_error(
+        self,
+    ):
+        key = types.SimpleNamespace(host="core.example.test", port=443, ssl=True)
+        error = aiohttp.ClientConnectorCertificateError(key, ValueError("secret-echo"))
+        client = api.MedusaApiClient(
+            FakeSession(ConnectorFailureResponse(error)),
+            device_id="ha-installation-1",
+            tokens=expired_tokens(),
+            token_callback=AsyncMock(),
+        )
+        with self.assertRaises(api.MedusaAuthenticationError):
+            await client.async_refresh_tokens()
+        self.assertIsNone(client.tokens)
+        self.assertEqual(client.refresh_diagnostics["reason"], "tls_error")
+
+    async def test_connector_named_failure_after_response_started_is_not_safe_to_replay(
+        self,
+    ):
+        class LateFailureResponse(FakeResponse):
+            async def text(inner):
+                raise aiohttp.ConnectionTimeoutError("secret-echo")
+
+        session = FakeSession(LateFailureResponse(200))
+        commit = AsyncMock()
+        client = api.MedusaApiClient(
+            session,
+            device_id="ha-installation-1",
+            tokens=expired_tokens(),
+            token_callback=commit,
+        )
+        with self.assertRaises(api.MedusaAuthenticationError):
+            await client.async_refresh_tokens()
+        self.assertIsNone(client.tokens)
+        commit.assert_awaited_once_with(None)
+        self.assertEqual(len(session.calls), 1)
+
+    async def test_open_refresh_scope_loss_prevents_any_valve_request(self):
+        scopes = tuple(token_payload()["scopes"] + ["customer:valve:open"])
+        session = FakeSession(capability_response(), recovery_response())
+        client = self.client(session, tokens=replace(expired_tokens(), scopes=scopes))
+        with self.assertRaises(api.MedusaCommandOutcomeUnknownError):
+            await client.async_open_valve(
+                "22222222-2222-4222-8222-222222222222",
+                idempotency_key="33333333-3333-4333-8333-333333333333",
+            )
+        self.assertEqual(len(session.calls), 2)
+        self.assertTrue(
+            all("/auth/home-assistant/" in call["url"] for call in session.calls)
+        )
+
+    async def test_open_post_after_recovery_is_never_replayed_on_401(self):
+        scopes = tuple(token_payload()["scopes"] + ["customer:valve:open"])
+        session = FakeSession(
+            capability_response(),
+            recovery_response(scopes=list(scopes)),
+            FakeResponse(401),
+        )
+        client = self.client(session, tokens=replace(expired_tokens(), scopes=scopes))
+        with self.assertRaises(api.MedusaCommandOutcomeUnknownError):
+            await client.async_open_valve(
+                "22222222-2222-4222-8222-222222222222",
+                idempotency_key="33333333-3333-4333-8333-333333333333",
+            )
+        self.assertEqual(len(session.calls), 3)
+        self.assertEqual(
+            sum(call["url"].endswith("/valve/open") for call in session.calls), 1
+        )
+
+    async def test_diagnostics_contain_no_recovery_identifiers_or_raw_errors(self):
+        attempt = pending_attempt()
+        client = self.client(
+            FakeSession(FakeResponse(503, '{"message":"secret-echo"}')),
+            pending_refresh=attempt,
+        )
+        with self.assertRaises(api.MedusaConnectionError):
+            await client.async_refresh_tokens()
+        rendered = json.dumps(client.refresh_diagnostics)
+        for secret in (
+            "secret-echo",
+            "access-old",
+            "refresh-old",
+            "session-1",
+            "customer-1",
+            attempt.idempotency_key,
+        ):
+            self.assertNotIn(secret, rendered)
+        self.assertEqual(
+            set(client.refresh_diagnostics),
+            {"state", "reason", "http_status", "retry_after"},
         )
 
 

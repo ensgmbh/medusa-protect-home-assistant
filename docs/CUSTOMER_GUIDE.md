@@ -218,6 +218,20 @@ normal prerequisites.
 
 ## Troubleshooting
 
+### Automatic reconnection
+
+The integration renews its Medusa session automatically. If the Medusa service
+supports recoverable renewal, temporary communication failures are retried with
+increasing delays, including after a Home Assistant restart. Keep the existing
+integration and its private storage files. During an outage, unavailable values
+are not a current device or valve-state confirmation.
+
+This recovery never replays a valve command and does not store your password.
+An explicitly revoked session, expired credentials or an expired recovery window
+still requires signing in again. With an older Medusa service, an uncertain
+renewal outcome also requires sign-in; the integration cannot safely reuse a
+possibly consumed login token.
+
 | Observation | Next step |
 | --- | --- |
 | Medusa Protect is missing from Add integration | Confirm the installation path, restart Home Assistant and reload the browser page |
@@ -248,8 +262,9 @@ Keep the last working package and backup. A downgrade must follow the target
 release's compatibility notes: older versions may not understand a newer session
 or request-journal format. Do not delete `.storage` files or restore an older
 journal to clear an unresolved action. Contact Medusa Support before recovery if
-an action is unresolved or compatibility is unclear. There is no earlier public
-stable release to downgrade to from the initial 1.0.0 release.
+an action is unresolved or compatibility is unclear. Version 1.0.0 cannot resume
+an outstanding recoverable session renewal from 1.0.1. Let renewal finish or
+contact Medusa Support before downgrading; keep the existing private storage.
 
 ## Data and privacy
 

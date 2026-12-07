@@ -2,6 +2,25 @@
 
 User-visible changes to Medusa Protect for Home Assistant.
 
+## 1.0.1 — 2026-12-07
+
+- Automatically recover interrupted session renewal when the Medusa service
+  advertises the supported recovery protocol. The outstanding renewal survives
+  reloads and restarts and uses the same request identity; it never creates
+  repeated valve commands.
+- Preserve the session after a proven connection failure before a legacy
+  renewal request was sent. Unknown legacy outcomes still require sign-in.
+- Back off between recovery attempts, respect server cooldowns and require
+  personal sign-in for revoked or expired sessions.
+- Report privacy-filtered authentication failure categories and HTTP status
+  separately, without passwords, tokens or pending request identifiers.
+
+Full lost-response recovery requires the matching Medusa service capability.
+Existing accounts keep their device identities, permissions and valve history.
+Version 1.0.0 cannot resume an outstanding recoverable renewal. Let it finish or
+contact Medusa Support before downgrading; never delete private storage to force
+a reset. The valve-command journal remains unchanged.
+
 ## 1.0.0 — 2026-12-04
 
 The first public release brings Medusa water monitoring and deliberate valve
