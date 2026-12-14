@@ -2,6 +2,16 @@
 
 User-visible changes to Medusa Protect for Home Assistant.
 
+## 1.0.2 — 2026-12-14
+
+- Reuse Home Assistant's loaded time zone when updating daily consumption and
+  targeted device readings, avoiding time-zone file access on the event loop.
+- Pass the same time-zone object through the consumption client and parser so
+  local-day totals retain the correct boundaries during daylight saving changes.
+
+No breaking changes, new entities or backend update are required. Authentication,
+valve permissions and command confirmation behavior remain unchanged.
+
 ## 1.0.1 — 2026-12-07
 
 - Automatically recover interrupted session renewal when the Medusa service

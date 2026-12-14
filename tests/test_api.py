@@ -690,9 +690,11 @@ class CustomerDeviceTests(unittest.IsolatedAsyncioTestCase):
             start=start,
             end=end,
             timezone_name="Europe/Vienna",
+            local_timezone=local_timezone,
         )
 
         self.assertEqual(consumption[0].total_liters, 12.5)
+        self.assertEqual(consumption[0].day, start.date())
         self.assertEqual(
             session.calls[0]["url"],
             f"{api.API_BASE_URL}/home-assistant/devices/device-1/consumption",
@@ -721,6 +723,7 @@ class CustomerDeviceTests(unittest.IsolatedAsyncioTestCase):
                 start=datetime(2026, 9, 9),
                 end=datetime(2026, 9, 10, tzinfo=timezone.utc),
                 timezone_name="Europe/Vienna",
+                local_timezone=timezone.utc,
             )
 
         self.assertEqual(session.calls, [])
@@ -741,6 +744,7 @@ class CustomerDeviceTests(unittest.IsolatedAsyncioTestCase):
                 start=start,
                 end=end,
                 timezone_name="Europe/Vienna",
+                local_timezone=timezone.utc,
             )
 
     async def test_malformed_consumption_item_is_not_silently_skipped(self) -> None:
@@ -761,6 +765,7 @@ class CustomerDeviceTests(unittest.IsolatedAsyncioTestCase):
                 start=start,
                 end=end,
                 timezone_name="Europe/Vienna",
+                local_timezone=timezone.utc,
             )
 
 

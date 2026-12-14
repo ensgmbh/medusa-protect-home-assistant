@@ -12,6 +12,7 @@ from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
+from zoneinfo import ZoneInfo
 
 from test_consumption_store import MemoryStorage
 
@@ -89,6 +90,12 @@ def install_dependency_stubs() -> None:
 
     homeassistant.config_entries = config_entries
     homeassistant.helpers = helpers
+    util = _module("homeassistant.util")
+    util.__path__ = []
+    dt_util = _module("homeassistant.util.dt")
+    dt_util.get_default_time_zone = lambda: timezone.utc
+    util.dt = dt_util
+    homeassistant.util = util
 
     package = types.ModuleType(TEST_PACKAGE)
     package.__path__ = [str(INTEGRATION_PATH)]
@@ -505,11 +512,7 @@ class ValveCoordinatorSafetyTests(unittest.IsolatedAsyncioTestCase):
         coordinator = make_coordinator(client)
         coordinator.data = data(device(), consumption={"device-1": 12.5})
         coordinator._published_consumption_day = (
-            coordinator_module.datetime.now(
-                coordinator_module.ZoneInfo(FakeHass.config.time_zone)
-            )
-            .date()
-            .isoformat()
+            coordinator_module.datetime.now(timezone.utc).date().isoformat()
         )
 
         await coordinator.async_refresh_device("device-1")
@@ -1483,6 +1486,56 @@ class CoordinatorFailureTests(unittest.IsolatedAsyncioTestCase):
 class ConsumptionCacheTests(unittest.IsolatedAsyncioTestCase):
     """Verify a new day cannot reuse stale consumption from yesterday."""
 
+    async def test_daily_read_reuses_loaded_ha_timezone_through_midnight(self):
+        local_timezone = ZoneInfo("Europe/Vienna")
+        now = datetime(2026, 3, 29, 22, 30, tzinfo=timezone.utc)
+        client = types.SimpleNamespace(
+            async_get_consumption=AsyncMock(
+                return_value=[models.DailyConsumption(date(2026, 3, 30), 12.5)]
+            )
+        )
+        coordinator = make_coordinator(client)
+        coordinator.hass.config = types.SimpleNamespace(time_zone="Europe/Vienna")
+        coordinator._known_day = "2026-03-29"
+        coordinator._consumption_cache = {"device-1": 100.0}
+
+        with (
+            consumption_clock(now),
+            patch.object(
+                coordinator_module.dt_util,
+                "get_default_time_zone",
+                return_value=local_timezone,
+            ),
+        ):
+            result = await coordinator._async_update_consumption([device()])
+
+        request = client.async_get_consumption.await_args.kwargs
+        self.assertIs(request["local_timezone"], local_timezone)
+        self.assertIs(request["start"].tzinfo, local_timezone)
+        self.assertIs(request["end"].tzinfo, local_timezone)
+        self.assertEqual(request["timezone_name"], "Europe/Vienna")
+        self.assertEqual(request["start"].isoformat(), "2026-03-30T00:00:00+02:00")
+        self.assertEqual(request["end"].isoformat(), "2026-03-30T00:30:00+02:00")
+        self.assertEqual(result, {"device-1": 12.5})
+
+    async def test_targeted_refresh_obeys_current_ha_timezone_after_change(self):
+        now = datetime(2026, 3, 29, 22, 30, tzinfo=timezone.utc)
+        coordinator = make_coordinator(types.SimpleNamespace())
+        snapshot = data(device(), consumption={"device-1": 42.0})
+        coordinator._published_consumption_day = "2026-03-29"
+        with consumption_clock(now):
+            same_day = coordinator._targeted_update_data(snapshot, device())
+            self.assertEqual(same_day.today_consumption, {"device-1": 42.0})
+            coordinator.hass.config = types.SimpleNamespace(time_zone="Europe/Vienna")
+            with patch.object(
+                coordinator_module.dt_util,
+                "get_default_time_zone",
+                return_value=ZoneInfo("Europe/Vienna"),
+            ):
+                new_day = coordinator._targeted_update_data(same_day, device())
+        self.assertEqual(new_day.today_consumption, {})
+        self.assertEqual(coordinator._published_consumption_day, "2026-03-30")
+
     async def test_new_empty_or_invalid_response_clears_existing_same_day_value(self):
         for response in ([], api.MedusaApiError("Malformed data")):
             with self.subTest(response=type(response).__name__):
@@ -1877,7 +1930,14 @@ class HourlyConsumptionCoordinatorTests(unittest.IsolatedAsyncioTestCase):
                 coordinator.hass.config = types.SimpleNamespace(
                     time_zone="Europe/Vienna"
                 )
-                with consumption_clock(now):
+                with (
+                    consumption_clock(now),
+                    patch.object(
+                        coordinator_module.dt_util,
+                        "get_default_time_zone",
+                        return_value=ZoneInfo("Europe/Vienna"),
+                    ),
+                ):
                     await coordinator._async_update_consumption([device()])
                 requested = client.async_get_hourly_consumption.await_args.kwargs
                 self.assertEqual(requested["start"].tzinfo, timezone.utc)

@@ -9,7 +9,7 @@ import math
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import datetime, timezone, tzinfo
 from email.utils import parsedate_to_datetime
 from inspect import isawaitable
 from typing import Any
@@ -716,6 +716,7 @@ class MedusaApiClient:
         start: datetime,
         end: datetime,
         timezone_name: str,
+        local_timezone: tzinfo,
         truncate: str = "day",
     ) -> list[DailyConsumption]:
         """Return water consumption aggregated by the requested interval."""
@@ -736,7 +737,7 @@ class MedusaApiClient:
         if not self._has_list_shape(payload):
             raise MedusaApiError("Medusa returned an invalid consumption response")
         try:
-            return parse_daily_consumption(payload, timezone_name=timezone_name)
+            return parse_daily_consumption(payload, local_timezone=local_timezone)
         except (ValueError, KeyError):
             raise MedusaApiError("Medusa returned malformed consumption data") from None
 
