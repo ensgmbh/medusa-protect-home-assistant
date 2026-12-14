@@ -31,6 +31,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
 from homeassistant.util.unit_system import METRIC_SYSTEM
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -80,7 +81,7 @@ async def exercise(config_dir: str) -> dict:
     hass.config.units = METRIC_SYSTEM
     hass.config.skip_pip = True
     hass.config.skip_pip_packages = []
-    await hass.config.async_set_time_zone("UTC")
+    await hass.config.async_set_time_zone("Europe/Vienna")
     hass.auth = auth.AuthManager(hass, auth_store.AuthStore(hass), {}, {})
     hass.config_entries = config_entries.ConfigEntries(hass, {})
     loader.async_setup(hass)
@@ -324,6 +325,54 @@ async def exercise(config_dir: str) -> dict:
                 for item in er.async_entries_for_config_entry(registry, entry.entry_id)
             } == identities
             assert sum(path.endswith("/refresh/recoverable") for _, path in calls) == 1
+
+            # Use the real framework's already loaded timezone in both the API
+            # parser and targeted snapshot path. This UTC date is still March 29
+            # while the configured local day is March 30 after the DST switch.
+            local_timezone = dt_util.get_default_time_zone()
+            now = datetime(2026, 3, 29, 22, 30, tzinfo=timezone.utc)
+            local_now = now.astimezone(local_timezone)
+            current_client = entry.runtime_data.client
+            coordinator = entry.runtime_data.coordinator
+            from custom_components.medusa_protect import (
+                coordinator as coordinator_module,
+            )
+            from custom_components.medusa_protect.models import MedusaData
+
+            fake_read = AsyncMock(
+                return_value=[
+                    {
+                        "timestamp": int(now.timestamp()),
+                        "cold": 12.5,
+                        "hot": 0,
+                    }
+                ]
+            )
+            with patch.object(current_client, "_request", new=fake_read):
+                points = await current_client.async_get_consumption(
+                    DEVICE,
+                    start=local_now.replace(hour=0, minute=0),
+                    end=local_now,
+                    timezone_name=hass.config.time_zone,
+                    local_timezone=local_timezone,
+                )
+            assert points[0].day.isoformat() == "2026-03-30"
+            assert points[0].total_liters == 12.5
+            assert fake_read.await_args.kwargs["params"]["timezone"] == "Europe/Vienna"
+
+            snapshot = MedusaData(
+                devices=coordinator.data.devices,
+                today_consumption={DEVICE: 42.0},
+            )
+            coordinator._published_consumption_day = "2026-03-29"
+            with patch.object(coordinator_module, "datetime", wraps=datetime) as clock:
+                clock.now.side_effect = lambda tz: now.astimezone(tz)
+                updated = coordinator._targeted_update_data(
+                    snapshot, snapshot.devices[DEVICE]
+                )
+            assert updated.today_consumption == {}
+            assert coordinator._published_consumption_day == "2026-03-30"
+
             assert await hass.config_entries.async_unload(entry.entry_id)
             await hass.async_block_till_done()
             assert entry.state is ConfigEntryState.NOT_LOADED
@@ -345,6 +394,7 @@ async def exercise(config_dir: str) -> dict:
                 "options_reload": "passed",
                 "persisted_consumption_cooldown": "passed",
                 "persisted_session_recovery": "passed",
+                "loaded_timezone_consumption_and_targeted_update": "passed",
                 "unload": "passed",
                 "entity_registry_entries": len(registered),
                 "physical_commands": 0,

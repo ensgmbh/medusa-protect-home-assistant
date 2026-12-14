@@ -7,6 +7,7 @@ import sys
 import unittest
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 MODULE_PATH = (
     Path(__file__).parents[1] / "custom_components" / "medusa_protect" / "models.py"
@@ -620,7 +621,7 @@ class ConsumptionParserTests(unittest.TestCase):
                 },
                 {"timestamp": epoch("2026-10-27T23:00:00+00:00"), "hot": 0, "cold": 7},
             ],
-            timezone_name="Europe/Vienna",
+            local_timezone=ZoneInfo("Europe/Vienna"),
         )
         self.assertEqual(
             [item.day for item in result], [date(2026, 10, 27), date(2026, 10, 28)]
@@ -634,11 +635,27 @@ class ConsumptionParserTests(unittest.TestCase):
                 {"timestamp": epoch("2026-10-25T00:00:00+00:00"), "hot": 0, "cold": 3},
                 {"timestamp": epoch("2026-10-25T01:00:00+00:00"), "hot": 0, "cold": 5},
             ],
-            timezone_name="Europe/Vienna",
+            local_timezone=ZoneInfo("Europe/Vienna"),
         )
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0].day, date(2026, 10, 25))
         self.assertEqual(result[0].total_liters, 8)
+
+    def test_spring_dst_day_keeps_buckets_with_loaded_timezone(self) -> None:
+        local_timezone = ZoneInfo("Europe/Vienna")
+        result = models.parse_daily_consumption(
+            [
+                {"timestamp": epoch("2026-03-28T23:00:00+00:00"), "hot": 0, "cold": 2},
+                {"timestamp": epoch("2026-03-29T01:00:00+00:00"), "hot": 0, "cold": 3},
+                {"timestamp": epoch("2026-03-29T21:59:59+00:00"), "hot": 0, "cold": 5},
+                {"timestamp": epoch("2026-03-29T22:00:00+00:00"), "hot": 0, "cold": 7},
+            ],
+            local_timezone=local_timezone,
+        )
+        self.assertEqual(
+            [(item.day, item.total_liters) for item in result],
+            [(date(2026, 3, 29), 10), (date(2026, 3, 30), 7)],
+        )
 
     def test_explicit_zero_and_empty_array_are_valid(self) -> None:
         result = models.parse_daily_consumption(

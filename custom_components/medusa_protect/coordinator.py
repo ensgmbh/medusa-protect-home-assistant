@@ -10,12 +10,12 @@ from collections.abc import Coroutine
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from typing import Any, TypeVar
-from zoneinfo import ZoneInfo
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
 
 from .api import (
     MedusaApiClient,
@@ -803,7 +803,8 @@ class MedusaDataUpdateCoordinator(DataUpdateCoordinator[MedusaData]):
         """Share the endpoint quota between local-day and completed-hour reads."""
 
         timezone_name = self.hass.config.time_zone
-        now = datetime.now(ZoneInfo(timezone_name))
+        local_timezone = dt_util.get_default_time_zone()
+        now = datetime.now(local_timezone)
         today = now.date().isoformat()
         active_ids = {device.device_id for device in devices}
         if self._known_day != today:
@@ -851,6 +852,7 @@ class MedusaDataUpdateCoordinator(DataUpdateCoordinator[MedusaData]):
                     start=start,
                     end=now,
                     timezone_name=timezone_name,
+                    local_timezone=local_timezone,
                     truncate="day",
                 )
                 current = next(
@@ -1027,7 +1029,7 @@ class MedusaDataUpdateCoordinator(DataUpdateCoordinator[MedusaData]):
         devices = dict(current_data.devices)
         devices[fresh.device_id] = visible
 
-        today = datetime.now(ZoneInfo(self.hass.config.time_zone)).date().isoformat()
+        today = datetime.now(dt_util.get_default_time_zone()).date().isoformat()
         if self._published_consumption_day == today:
             consumption = dict(current_data.today_consumption)
         else:

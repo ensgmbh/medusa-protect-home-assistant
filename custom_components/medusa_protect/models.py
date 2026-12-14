@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone, tzinfo
 from math import isfinite
 from typing import Any, Mapping
 from uuid import UUID
-from zoneinfo import ZoneInfo
 
 Json = dict[str, Any]
 
@@ -352,13 +351,12 @@ def _pressure_test(value: Any) -> MedusaPressureTest | None:
 
 
 def parse_daily_consumption(
-    value: Any, *, timezone_name: str = "UTC"
+    value: Any, *, local_timezone: tzinfo = timezone.utc
 ) -> list[DailyConsumption]:
     """Sum documented Unix-second buckets in the requested local timezone."""
 
     if not isinstance(value, list):
         raise ValueError("Medusa consumption response must be an array")
-    local_timezone = ZoneInfo(timezone_name)
     grouped: dict[date, list[float]] = {}
     seen_timestamps: set[int] = set()
     for item in value:
