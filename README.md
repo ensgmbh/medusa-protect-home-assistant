@@ -34,19 +34,23 @@ You need **Home Assistant 2026.5.0 or newer**, a Medusa customer account with an
 assigned device, and internet access. This is a Medusa cloud integration; no
 MQTT broker or Modbus gateway is required.
 
-1. In **HACS → Custom repositories**, add
-   `https://github.com/ensgmbh/medusa-protect-home-assistant` as **Integration**.
-2. Download **Medusa Protect** and restart Home Assistant.
+1. Search for **Medusa Protect** in **Settings → Marketplace** on Home Assistant
+   2026.11 or newer, or in **HACS** on Home Assistant 2026.5–2026.10.
+2. Open the integration and install the latest stable release. Follow any restart
+   prompt; with HACS, restart Home Assistant after downloading.
 3. Open **Settings → Devices & services → Add integration → Medusa Protect**.
 4. Keep **Production**, sign in with your Medusa customer account and check the
    device name and serial number.
 5. Add the device's entities to your dashboard. Monitoring is ready; valve
    actions stay off until you explicitly enable them in **Configure**.
 
-The [complete guide](docs/CUSTOMER_GUIDE.md) covers manual installation, a clear
-dashboard layout, valve permissions, updates and troubleshooting. HACS is used
-through a **custom repository**; a default-catalog listing or inclusion in Home
-Assistant Core is not implied.
+Medusa Protect is listed in the **HACS catalog**, also used by Home Assistant's
+Marketplace. You do not need to add a custom repository. Medusa Protect remains a
+separately installed integration, not part of Home Assistant Core.
+
+Already using Medusa Protect? Keep your existing integration and device setup.
+The [complete guide](docs/CUSTOMER_GUIDE.md) covers installation, dashboard layout,
+valve permissions, updates and troubleshooting.
 
 ## Clear status. Deliberate control.
 

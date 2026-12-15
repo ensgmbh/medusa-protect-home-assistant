@@ -3,6 +3,7 @@
 **Deutsch** · [English](CUSTOMER_GUIDE.md) · [Übersicht](../README.de.md)
 
 [Installation](#installation) · [Einrichtung](#kundenkonto-verbinden) ·
+[Fragen zur Installation](#fragen-zur-installation) ·
 [Dashboard](#dashboard-gestalten) · [Ventilsteuerung](#ventilsteuerung) ·
 [Anzeigen](#anzeigen-und-ihre-bedeutung) · [Fehlerbehebung](#fehlerbehebung) ·
 [Updates](#updates-und-wiederherstellung) · [Datenschutz](#daten-und-datenschutz)
@@ -13,8 +14,10 @@
 - Ein installiertes Medusa-Gerät, das Ihrem Medusa-Kundenkonto zugeordnet ist.
 - E-Mail-Adresse und Passwort dieses Kontos aus der Medusa-App.
 - Internetzugang von Home Assistant zur Medusa-Cloud.
-- HACS für die empfohlene Installation oder Zugriff auf das
-  Home-Assistant-Konfigurationsverzeichnis für die manuelle Installation.
+- Ein Administratorkonto in Home Assistant für die Installation.
+- Der integrierte Marketplace ab Home Assistant 2026.11 oder
+  [HACS](https://www.hacs.xyz/docs/use/) bei Home Assistant 2026.5–2026.10.
+  Die manuelle Installation benötigt Zugriff auf das Home-Assistant-Konfigurationsverzeichnis.
 
 Home Assistant verbindet sich über eine eigene Kundensitzung mit der
 Medusa-Cloud und erkennt die Geräte dieses Kontos. Ein Operations-Konto, lokales
@@ -24,18 +27,30 @@ vollständige Firewall-Spezifikation für das installierte Wassergerät.
 
 ## Installation
 
-### Über HACS
+### Aus dem Katalog (empfohlen)
 
-1. **HACS** und dort das Menü **Benutzerdefinierte Repositories** öffnen.
-2. `https://github.com/ensgmbh/medusa-protect-home-assistant` eintragen und
-   als Typ **Integration** wählen.
-3. **Medusa Protect** suchen und die aktuelle stabile Version herunterladen.
-4. Home Assistant neu starten.
+Medusa Protect ist im HACS-Katalog gelistet. Eine eigene Repository-URL muss
+nicht hinzugefügt werden. Der Einstieg hängt von Ihrer Home-Assistant-Version ab:
+
+| Home-Assistant-Version | Einstieg |
+| --- | --- |
+| Ab 2026.11 | **Einstellungen → Marketplace** |
+| 2026.5–2026.10 | **HACS** in der Seitenleiste; falls noch nicht vorhanden, zuerst HACS installieren |
+
+1. Den Katalog für Ihre Version öffnen. Bei der ersten Nutzung gegebenenfalls
+   den Hinweis zu Community-Inhalten lesen und bestätigen.
+2. Nach **Medusa Protect** suchen. Bei aktiven Filtern **Integrationen** wählen
+   und auch noch nicht installierte Projekte anzeigen.
+3. Medusa Protect öffnen und die aktuelle stabile Version installieren.
+   Das zugehörige Repository ist `ensgmbh/medusa-protect-home-assistant`.
+4. Bei HACS nach dem Herunterladen Home Assistant neu starten. Der Marketplace
+   kann direkt zur Einrichtung führen; einer angezeigten Neustartaufforderung folgen.
 5. Mit der [Einrichtung des Kundenkontos](#kundenkonto-verbinden) fortfahren.
 
-Dies ist ein benutzerdefiniertes HACS-Repository. Für die Installation ist keine
-Aufnahme in den HACS-Standardkatalog erforderlich. Die Integration ist nicht
-Bestandteil von Home Assistant Core.
+Die [offizielle Marketplace-Anleitung](https://www.home-assistant.io/integrations/marketplace/)
+beschreibt den Katalog ab Home Assistant 2026.11. Medusa Protect bleibt eine
+separat installierte und von Medusa gepflegte Integration, kein Bestandteil
+von Home Assistant Core.
 
 ### Manuelle Installation
 
@@ -49,6 +64,26 @@ Bestandteil von Home Assistant Core.
 
 Verwenden Sie das vollständige Versionspaket und mischen Sie keine Dateien
 unterschiedlicher Versionen.
+
+### Fragen zur Installation
+
+**Muss ich noch ein benutzerdefiniertes Repository hinzufügen?**
+Nein. Suchen Sie Medusa Protect direkt im oben beschriebenen Katalog.
+
+**Ich habe Medusa Protect bereits über ein eigenes Repository installiert. Muss ich neu anfangen?**
+Nein. Behalten Sie den bestehenden Medusa-Eintrag, Geräte, Dashboards und
+Freigaben. Aktualisieren Sie über den vorhandenen Installationsweg. Beim Update
+auf Home Assistant ab 2026.11 übernimmt der Marketplace bestehende
+HACS-Installationen. Löschen Sie den Medusa-Eintrag oder gespeicherte Daten
+nicht allein wegen des geänderten Installationswegs.
+
+**Ist Medusa Protect damit in Home Assistant Core enthalten?**
+Nein. Die Integration wird separat installiert und von Medusa gepflegt. Die
+Katalogaufnahme bedeutet keine Zertifizierung oder Supportzusage von Home Assistant.
+
+**Funktioniert die Integration ohne Internet?**
+Home Assistant benötigt die Medusa-Cloud für Messwerte und Befehle. Die
+Katalogaufnahme ergänzt keine lokale MQTT- oder Modbus-Verbindung.
 
 ## Kundenkonto verbinden
 
@@ -250,7 +285,8 @@ verwendet.
 
 | Beobachtung | Nächster Schritt |
 | --- | --- |
-| Medusa Protect fehlt unter Integration hinzufügen | Installationspfad prüfen, Home Assistant neu starten und Browserseite neu laden |
+| Medusa Protect fehlt im Katalog | Nach Medusa Protect suchen, Kategoriefilter entfernen und noch nicht installierte Integrationen anzeigen; Katalog-/GitHub-Erreichbarkeit prüfen und die Katalogaktualisierung abwarten |
+| Medusa Protect fehlt unter Integration hinzufügen | Abgeschlossenen Download/Installation prüfen, einer Neustartaufforderung folgen und Browserseite neu laden; bei manueller Installation auch den Verzeichnispfad prüfen |
 | Anmeldung scheitert | Medusa-Kundenzugang und Umgebung prüfen; bei entsprechender Aufforderung den vorhandenen Eintrag neu anmelden |
 | Erwartetes Gerät fehlt | Kontozuordnung mit Medusa Support klären |
 | Werte sind unbekannt oder nicht verfügbar | Verbindung, Aktualität und Medusa-App prüfen; keinen sicheren Zustand ableiten |
@@ -269,7 +305,8 @@ oder persönlichen Verbrauchsverläufe.
 ## Updates und Wiederherstellung
 
 1. Home Assistant sichern und die Versionshinweise des Ziels lesen.
-2. Über HACS aktualisieren oder den Integrationsordner durch den vollständigen
+2. Bei Marketplace-Installation über **Einstellungen → Updates** aktualisieren,
+   bei älteren unterstützten Versionen über HACS oder den Integrationsordner durch den vollständigen
    Laufzeitordner des Versionspakets ersetzen.
 3. Home Assistant neu starten und Integrationsversion sowie das richtige Gerät prüfen.
 4. Aktuelle Ventilstellung und vorhandene Aufträge kontrollieren. Das Update

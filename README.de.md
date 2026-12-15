@@ -36,20 +36,24 @@ Sie benötigen **Home Assistant ab 2026.5.0**, ein Medusa-Kundenkonto mit
 zugeordnetem Gerät und eine Internetverbindung. Die Integration verbindet sich
 mit der Medusa-Cloud. Ein MQTT-Broker oder Modbus-Gateway ist dafür nicht nötig.
 
-1. Unter **HACS → Benutzerdefinierte Repositories**
-   `https://github.com/ensgmbh/medusa-protect-home-assistant` als **Integration** hinzufügen.
-2. **Medusa Protect** herunterladen und Home Assistant neu starten.
+1. Nach **Medusa Protect** suchen: ab Home Assistant 2026.11 unter
+   **Einstellungen → Marketplace**, bei Home Assistant 2026.5–2026.10 in **HACS**.
+2. Die Integration öffnen und die aktuelle stabile Version installieren.
+   Einer Neustartaufforderung folgen; bei HACS nach dem Herunterladen neu starten.
 3. **Einstellungen → Geräte & Dienste → Integration hinzufügen → Medusa Protect** öffnen.
 4. **Produktion** beibehalten, mit dem Medusa-Kundenkonto anmelden und
    Gerätenamen sowie Seriennummer prüfen.
 5. Die gewünschten Anzeigen ins Dashboard aufnehmen. Die Überwachung ist bereit;
    Ventilaktionen bleiben bis zur eigenen Freigabe unter **Konfigurieren** deaktiviert.
 
-Die [vollständige Anleitung](docs/CUSTOMER_GUIDE.de.md) erklärt auch die manuelle
-Installation, eine übersichtliche Dashboard-Gestaltung, Freigaben, Updates und
-Fehlerbehebung. Die Installation erfolgt über ein **benutzerdefiniertes
-HACS-Repository**. Eine Aufnahme in den HACS-Standardkatalog oder Home Assistant
-Core ist damit nicht verbunden.
+Medusa Protect ist im **HACS-Katalog** gelistet, den auch der Marketplace von
+Home Assistant verwendet. Das Hinzufügen eines benutzerdefinierten Repositorys
+entfällt. Medusa Protect bleibt eine separat installierte Integration und ist
+nicht Bestandteil von Home Assistant Core.
+
+Medusa Protect ist bereits eingerichtet? Behalten Sie Ihre Integration und
+Gerätezuordnung. Die [vollständige Anleitung](docs/CUSTOMER_GUIDE.de.md) erklärt
+Installation, Dashboard-Gestaltung, Freigaben, Updates und Fehlerbehebung.
 
 ## Verständlicher Status. Bewusste Steuerung.
 
