@@ -3,6 +3,7 @@
 **English** · [Deutsch](CUSTOMER_GUIDE.de.md) · [Overview](../README.md)
 
 [Installation](#installation) · [Setup](#connect-your-account) ·
+[Installation FAQ](#installation-faq) ·
 [Dashboard](#build-your-dashboard) · [Valve controls](#valve-controls) ·
 [Entities](#entity-reference) · [Troubleshooting](#troubleshooting) ·
 [Updates](#updates-and-recovery) · [Privacy](#data-and-privacy)
@@ -13,8 +14,10 @@
 - An installed Medusa device assigned to your Medusa customer account.
 - The email address and password you use for that account in the Medusa app.
 - An internet connection from Home Assistant to the Medusa cloud.
-- HACS for the recommended installation, or access to the Home Assistant
-  configuration directory for manual installation.
+- An administrator account in Home Assistant for installation.
+- The built-in Marketplace on Home Assistant 2026.11 or newer, or
+  [HACS](https://www.hacs.xyz/docs/use/) on Home Assistant 2026.5–2026.10.
+  Manual installation requires access to the Home Assistant configuration directory.
 
 Home Assistant connects to the Medusa cloud using a dedicated customer session.
 It discovers that account's devices. No Operations account, local gateway,
@@ -24,17 +27,30 @@ firewall specification for the installed water device.
 
 ## Installation
 
-### With HACS
+### From the catalog (recommended)
 
-1. Open **HACS** and its menu, then **Custom repositories**.
-2. Enter `https://github.com/ensgmbh/medusa-protect-home-assistant` and choose
-   **Integration** as the type.
-3. Find **Medusa Protect**, open its page and download the latest stable release.
-4. Restart Home Assistant.
+Medusa Protect is listed in the HACS catalog. No custom repository URL is needed.
+The name of the catalog screen depends on your Home Assistant version:
+
+| Home Assistant version | Open |
+| --- | --- |
+| 2026.11 or newer | **Settings → Marketplace** |
+| 2026.5–2026.10 | **HACS** from the sidebar; install HACS first if it is not present |
+
+1. Open the catalog for your version. If prompted on first use, review and accept
+   the community-content notice.
+2. Search for **Medusa Protect**. If using filters, show **Integrations** and
+   include projects that are not installed yet.
+3. Open Medusa Protect and install the latest stable release. Its repository is
+   `ensgmbh/medusa-protect-home-assistant`.
+4. With HACS, restart Home Assistant after downloading. The Marketplace can open
+   setup directly; follow a restart prompt if one is shown.
 5. Continue with [account setup](#connect-your-account).
 
-This is a custom HACS repository. It does not need to be listed in HACS's default
-catalog before you can install it. It is not a Home Assistant Core integration.
+The [Home Assistant Marketplace guide](https://www.home-assistant.io/integrations/marketplace/)
+explains the catalog introduced in Home Assistant 2026.11. Medusa Protect remains
+a separately installed integration maintained by Medusa, not part of Home
+Assistant Core.
 
 ### Manual installation
 
@@ -47,6 +63,25 @@ catalog before you can install it. It is not a Home Assistant Core integration.
 4. Restart Home Assistant and continue below.
 
 Use a release asset, not a mixture of files from different versions.
+
+### Installation FAQ
+
+**Do I still need to add a custom repository?**
+No. Search for Medusa Protect directly in the catalog described above.
+
+**I already installed Medusa Protect through a custom repository. Do I need to start again?**
+No. Keep the existing Medusa entry, devices, dashboards and permissions. Update
+through your existing installation method. When upgrading to Home Assistant
+2026.11 or newer, the Marketplace takes over existing HACS installations. Do not
+remove the Medusa entry or its stored data just to change the installation route.
+
+**Does the listing mean Medusa Protect is built into Home Assistant Core?**
+No. It is separately installed and maintained by Medusa. Catalog availability
+does not imply Home Assistant certification or support for the integration.
+
+**Does it work without the internet?**
+Home Assistant needs the Medusa cloud to read measurements and send commands.
+The catalog listing does not add a local MQTT or Modbus connection.
 
 ## Connect your account
 
@@ -234,7 +269,8 @@ possibly consumed login token.
 
 | Observation | Next step |
 | --- | --- |
-| Medusa Protect is missing from Add integration | Confirm the installation path, restart Home Assistant and reload the browser page |
+| Medusa Protect is missing from the catalog | Search for Medusa Protect, clear category filters and include uninstalled integrations; check catalog/GitHub connectivity and allow the catalog to refresh |
+| Medusa Protect is missing from Add integration | Confirm the download/installation completed, follow any restart prompt and reload the browser page; for manual installation also check the directory path |
 | Sign-in fails | Check the Medusa customer credentials and selected environment; use the existing reauthentication flow when prompted |
 | Expected device is missing | Check the account and device assignment with Medusa Support |
 | Readings are unknown or unavailable | Check connectivity, freshness and the Medusa app; do not infer a safe condition |
@@ -252,7 +288,8 @@ tokens, account details, serial numbers, raw responses or personal usage history
 ## Updates and recovery
 
 1. Make a Home Assistant backup and read the target release notes.
-2. Update through HACS, or replace the integration directory with the complete
+2. Update through **Settings → Updates** for Marketplace installations, through
+   HACS on older supported versions, or replace the integration directory with the complete
    runtime directory from the release asset.
 3. Restart Home Assistant and check the integration version and intended device.
 4. Review the current valve state and any existing request status. An update

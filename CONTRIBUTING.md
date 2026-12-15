@@ -34,9 +34,11 @@ control. Add tests for changed behavior and important failure paths. See
 
 Keep English and German documentation and translations aligned. Use Medusa
 terminology throughout the customer experience. Describe cloud polling,
-measurement age and installation through a HACS custom repository accurately.
+measurement age and catalog installation accurately: Marketplace on Home
+Assistant 2026.11 or newer, HACS on supported earlier versions. Medusa Protect is
+listed in that catalog but remains a separately installed integration.
 Do not imply local control, instantaneous measurements, guaranteed delivery,
-HACS default listing or Home Assistant endorsement.
+Home Assistant Core inclusion or Home Assistant endorsement.
 
 ## Behavioral requirements
 

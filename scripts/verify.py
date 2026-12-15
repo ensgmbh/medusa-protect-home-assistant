@@ -393,13 +393,15 @@ def check_readme() -> None:
 
     requirements = {
         "README.md": (
-            "custom repository",
+            "hacs catalog",
+            "marketplace",
             "internet access",
             "does not automatically resend",
             "does not replace",
         ),
         "README.de.md": (
-            "hacs-repository",
+            "hacs-katalog",
+            "marketplace",
             "internetverbindung",
             "nicht automatisch erneut",
             "ersetzt weder",
